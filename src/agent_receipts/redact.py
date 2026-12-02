@@ -20,6 +20,7 @@ PATTERNS = [
     r"(?i)((?:api[_-]?key|token|secret|password|passwd)\s*[=:]\s*)['\"]?[^\s'\"]{6,}",
 ]
 _TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
+_TRUNCATED = re.compile(r"… \[\+\d+ chars\]\Z")
 
 
 def _entropy(s: str) -> float:
@@ -45,6 +46,9 @@ class Redactor:
         if self.home and self.home != "/":
             out = out.replace(self.home, "~")
         out = re.sub(r"/(home|Users)/[^/\s]+", "~", out)
+        done = _TRUNCATED.search(out)
+        if done and done.start() <= self.max_chars:
+            return out  # already truncated by an earlier pass: keep it identical
         if limit and len(out) > self.max_chars:
             out = out[: self.max_chars] + f"… [+{len(out) - self.max_chars} chars]"
         return out

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)
-![Version](https://img.shields.io/badge/version-0.2.0-2B8A3E)
+![Version](https://img.shields.io/badge/version-0.3.0-2B8A3E)
 [![CI](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml/badge.svg)](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml)
 ![Claude skill](https://img.shields.io/badge/Claude-skill-D97757)
 ![Local-first](https://img.shields.io/badge/data-stays%20local-2B8A3E)
@@ -32,7 +32,7 @@ Built from a gap analysis of YC **Fall 2026** and **Summer 2026** companies. The
 
 ## Features
 
-| | v0.2.0 | Later |
+| | v0.3.0 | Later |
 |---|---|---|
 | Claude Code + Codex CLI adapters (rollout files and `codex exec --json`) → one event schema | ✅ | Gemini CLI, Aider, Cursor |
 | Verification verdict: `VERIFIED` / `STALE` / `FAILED` / `UNVERIFIED`, with the reason | ✅ | hunk → step attribution |
@@ -46,6 +46,8 @@ Built from a gap analysis of YC **Fall 2026** and **Summer 2026** companies. The
 | `publish --pr N`: one sticky PR comment, created once and updated in place, via your `gh` login | ✅ (0.2.0) | |
 | GitHub Action (`AagamS06/agent-receipts/action`) that posts a committed receipt on every PR | ✅ (0.2.0) | receipts from CI artifacts |
 | PR-comment injection hardening: agent text can't @mention, link, or inject HTML/Markdown | ✅ (0.2.0) | |
+| Tamper-evident receipts: full sha256 + head commit in every comment, `check` compares the JSON with the posted comment and with HEAD | ✅ (0.3.0) | signed receipts |
+| Corrupt or truncated logs never crash a receipt (seeded fuzz tests, 10k-event + 5 MB-line test) | ✅ (0.3.0) | |
 
 ## Tech stack
 
@@ -54,7 +56,7 @@ Python 3.11+ · Typer · Pydantic v2 · Rich · Jinja2 · pytest · ruff · mypy
 ## Getting started
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.2.0"   # or: pipx install ...
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.3.0"   # or: pipx install ...
 
 agent-receipts scan --since 24h                 # recent Claude Code / Codex sessions + verdicts
 agent-receipts render                           # receipt for the latest session in this repo
@@ -149,14 +151,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AagamS06/agent-receipts/action@v0.2.0
+      - uses: AagamS06/agent-receipts/action@v0.3.0
         with:
           receipt: .agent-receipts/receipt.json   # default
           require-receipt: "false"                # "true": every PR must carry a receipt
           fail-on-findings: "false"               # "true": fail the job on FAILED / high findings
 ```
 
-Outputs: `verdict` and `posted`. The Action installs the agent-receipts version it was pinned to, re-redacts the receipt and re-renders it with the hardened renderer, so a hand-edited JSON can't inject anything into the comment. Pull requests **from forks** get a read-only token, so the comment can't be posted there (the step fails with a clear message); use `publish` from your machine instead.
+Outputs: `verdict`, `posted` and `sha256` (the receipt hash, also printed in the job log with `check`'s head result). The Action installs the agent-receipts version it was pinned to, re-redacts the receipt and re-renders it with the hardened renderer, so a hand-edited JSON can't inject anything into the comment. Pull requests **from forks** get a read-only token, so the comment can't be posted there (the step fails with a clear message); use `publish` from your machine instead.
+
+### Was the receipt changed? `check`
+
+Every receipt comment ends with a short hash and the commit it was made at (`receipt sha256:2df45a7c7f35 · head a604c65`) plus a hidden line with the full sha256. Before merging, a reviewer can confirm that the committed JSON receipt is the one that was posted, and see whether later commits are not covered by it:
+
+```bash
+agent-receipts check .agent-receipts/receipt.json --pr 12          # fetch the comment with gh
+agent-receipts check receipt.json --comment saved-comment.md       # or compare with a saved comment
+agent-receipts check receipt.json --digest sha256:2df45a7c7f35 --strict
+```
+
+```text
+receipt  sha256:2df45a7c7f352fadda930c57179a6b131e15391c35d745e73088596ab92dff50  (FAILED, 1 findings)
+comment  OK: comment.md matches sha256:2df45a7c7f35
+head     WARN: receipt was made at a604c65; HEAD (10fdf5f) is 2 commits later, and those commits are not covered by it
+```
+
+If someone edits the JSON after it was posted (say, `FAILED` → `VERIFIED`), the hash no longer matches: `comment  MISMATCH: … the receipt or the comment was changed` and exit 1. Exit 1 also when the receipt's commit isn't in HEAD's history (rebased, other branch); `--strict` also fails when HEAD has newer commits. With `--pr` it trusts the newest receipt comment by `github-actions[bot]` (else the newest, and names the author); `--author LOGIN` pins it. It proves the receipt and the comment agree and which commit it describes, not that the session log was genuine.
 
 ### Safe to post
 
@@ -181,7 +201,7 @@ Optional: copy `.agent-receipts.example.toml` to `.agent-receipts.toml` in your 
 ## Project structure
 
 ```
-src/agent_receipts/   cli · models · schema · discovery · classify · verify · receipt · redact · policy · github
+src/agent_receipts/   cli · models · schema · discovery · classify · verify · receipt · redact · policy · github · check
   adapters/           claude_code · codex
   risk/               rule engine + built-in rules
   render/             Markdown + JSON
@@ -195,7 +215,7 @@ Full tree in [Architecture.md](Architecture.md#3-folder-and-file-structure).
 
 ## Roadmap
 
-Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), the core of Phase 3 (`publish --pr`, GitHub Action, injection hardening; 0.2.0). Next: tamper-evident receipt footer, fuzz tests, more rules, docs → Phase 4 Launch. Checklists and exit criteria in [Phases.md](Phases.md).
+Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0). Next: Dependabot + CodeQL, docs (troubleshooting, how verdicts work, rule catalogue), more rules → Phase 4 Launch. Checklists and exit criteria in [Phases.md](Phases.md).
 
 ## Docs
 

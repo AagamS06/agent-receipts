@@ -34,3 +34,8 @@ jobs:
           agent-receipts publish r.json --pr 1 --dry-run --no-fail > comment.md
           grep -q "<!-- agent-receipts -->" comment.md
           grep -q "FAILED" comment.md
+      - name: Smoke test check (comment hash matches the receipt; an edit is caught)
+        run: |
+          agent-receipts check r.json --comment comment.md
+          sed -i 's/"FAILED"/"VERIFIED"/' r.json
+          ! agent-receipts check r.json --comment comment.md

@@ -13,6 +13,12 @@ from rich.table import Table
 
 from agent_receipts import __version__
 from agent_receipts.adapters import load
+from agent_receipts.check import (
+    digest_matches,
+    head_check,
+    normalise_digest,
+    parse_comment,
+)
 from agent_receipts.discovery import (
     belongs_to,
     changed_files,
@@ -21,12 +27,12 @@ from agent_receipts.discovery import (
     parse_since,
     touches,
 )
-from agent_receipts.github import CURRENT_REPO, Publisher, PublishError
+from agent_receipts.github import ACTIONS_BOT, CURRENT_REPO, Publisher, PublishError
 from agent_receipts.models import Receipt, Session
 from agent_receipts.policy import Policy, load_policy
 from agent_receipts.receipt import build
 from agent_receipts.redact import Redactor
-from agent_receipts.render import to_json, to_markdown
+from agent_receipts.render import full_digest, to_json, to_markdown
 from agent_receipts.risk import RULES, fails
 from agent_receipts.schema import schema_text
 
@@ -290,6 +296,118 @@ def publish(
     code = 0 if no_fail else _exit_code(receipt, policy)
     if code:
         raise typer.Exit(code=code)
+
+
+def _pick_comment(comments: list[tuple[str, str]], author: str | None) -> tuple[str, str] | None:
+    """Newest receipt comment by ``author``; by default the Actions bot's, else the newest."""
+    if author:
+        mine = [c for c in comments if c[0] == author]
+        return mine[-1] if mine else None
+    pool = [c for c in comments if c[0] == ACTIONS_BOT] or comments
+    return pool[-1] if pool else None
+
+
+@app.command()
+def check(
+    receipt_file: Path = typer.Argument(..., help="Receipt saved with `render -f json`."),
+    digest_opt: str = typer.Option(
+        None, "--digest", help="Expected sha256 (12–64 hex) from a receipt footer."
+    ),
+    comment: Path = typer.Option(
+        None, "--comment", help="A Markdown receipt (e.g. a saved PR comment) to compare with."
+    ),
+    pr: int = typer.Option(
+        None, "--pr", min=1, help="Fetch the receipt comment on this PR with `gh` and compare."
+    ),
+    gh_repo: str = typer.Option(None, "--gh-repo", help="GitHub repo as OWNER/NAME for --pr."),
+    author: str = typer.Option(
+        None,
+        "--author",
+        help=f"Only trust a --pr comment by this login (default: {ACTIONS_BOT}, else newest).",
+    ),
+    repo: Path = REPO_OPT,
+    policy_path: Path = POLICY_OPT,
+    strict: bool = typer.Option(
+        False, "--strict", help="Also fail when HEAD has commits made after the receipt."
+    ),
+) -> None:
+    """Check that a receipt is untampered: its hash matches the posted comment (or a
+    digest you pass) and it was made at the commit you are reviewing. Exit 0 = ok,
+    1 = mismatch, 2 = bad input, 3 = no receipt comment on the PR, 4 = gh failed."""
+    if sum(x is not None for x in (digest_opt, comment, pr)) > 1:
+        console.print("[red]error:[/red] use one of --digest, --comment or --pr")
+        raise typer.Exit(code=2)
+    if gh_repo is not None and not _SLUG.fullmatch(gh_repo):
+        console.print("[red]error:[/red] --gh-repo must look like OWNER/NAME")
+        raise typer.Exit(code=2)
+    if not receipt_file.is_file():
+        console.print(f"[red]error:[/red] no such file: {receipt_file}")
+        raise typer.Exit(code=2)
+    policy = load_policy(policy_path or repo / ".agent-receipts.toml")
+    redactor = Redactor(policy.extra_patterns, policy.max_output_chars)
+    receipt = redactor.receipt(_load_receipt_json(receipt_file))
+    actual = full_digest(receipt)
+    typer.echo(
+        f"receipt  sha256:{actual}  ({receipt.verdict.status}, {len(receipt.findings)} findings)"
+    )
+    failed = False
+
+    claimed: str | None = None
+    source = ""
+    if digest_opt is not None:
+        try:
+            claimed, source = normalise_digest(digest_opt), "--digest"
+        except ValueError as exc:
+            console.print(f"[red]error:[/red] {exc}")
+            raise typer.Exit(code=2) from exc
+    elif comment is not None or pr is not None:
+        if comment is not None:
+            if not comment.is_file():
+                console.print(f"[red]error:[/red] no such file: {comment}")
+                raise typer.Exit(code=2)
+            body, source = comment.read_text(encoding="utf-8", errors="replace"), str(comment)
+        else:
+            try:
+                found = Publisher(gh_repo or CURRENT_REPO).receipt_comments(pr)
+            except PublishError as exc:
+                console.print(f"[red]error:[/red] {exc}")
+                raise typer.Exit(code=4) from exc
+            picked = _pick_comment(found, author)
+            if picked is None:
+                who = f" by {author}" if author else ""
+                typer.echo(f"comment  no agent-receipts comment{who} on PR #{pr}")
+                raise typer.Exit(code=3)
+            body, source = picked[1], f"PR #{pr} comment by {picked[0]}"
+        stamp = parse_comment(body)
+        if stamp is None:
+            console.print(f"[red]error:[/red] {source} has no receipt hash in its footer")
+            raise typer.Exit(code=2)
+        claimed = stamp.digest
+        if stamp.legacy:
+            source += " (short v0.2 hash)"
+    if claimed is not None:
+        if digest_matches(actual, claimed):
+            typer.echo(f"comment  OK: {source} matches sha256:{claimed[:12]}")
+        else:
+            typer.echo(
+                f"comment  MISMATCH: {source} says sha256:{claimed[:12]}, the file hashes to "
+                f"sha256:{actual[:12]}; the receipt or the comment was changed"
+            )
+            failed = True
+
+    hc = head_check(receipt.head_sha, repo)
+    if hc.state == "current":
+        typer.echo(f"head     OK: {hc.detail}")
+    elif hc.state == "behind":
+        typer.echo(f"head     {'STALE' if strict else 'WARN'}: {hc.detail}")
+        failed = failed or strict
+    elif hc.state in {"diverged", "unknown-commit"}:
+        typer.echo(f"head     MISMATCH: {hc.detail}")
+        failed = True
+    else:
+        typer.echo(f"head     skipped: {hc.detail}")
+    if failed:
+        raise typer.Exit(code=1)
 
 
 @app.command()

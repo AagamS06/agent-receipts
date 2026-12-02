@@ -32,6 +32,9 @@ outputs:
   posted:
     description: '"true" when a comment was created or updated.'
     value: ${{ steps.post.outputs.posted }}
+  sha256:
+    description: Full sha256 of the posted receipt (also in the comment footer); check it later with `agent-receipts check`.
+    value: ${{ steps.post.outputs.sha256 }}
 
 runs:
   using: composite
@@ -70,6 +73,10 @@ runs:
         fi
         verdict=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["verdict"]["status"])' "$RECEIPT" 2>/dev/null || true)
         echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+        check_out=$(agent-receipts check "$RECEIPT" --repo . 2>&1) || true
+        printf '%s\n' "$check_out"
+        sha=$(printf '%s\n' "$check_out" | sed -n 's/^receipt  sha256:\([0-9a-f]\{64\}\).*/\1/p')
+        echo "sha256=$sha" >> "$GITHUB_OUTPUT"
         args=(publish "$RECEIPT" --pr "$PR" --gh-repo "$GH_REPO")
         if [ "$FAIL" != "true" ]; then args+=(--no-fail); fi
         status=0

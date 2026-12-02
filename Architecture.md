@@ -39,6 +39,7 @@ flowchart TD
 | Output | `render/` | `markdown.py` (Jinja2 template), `json_out.py`, `terminal.py` (Rich). |
 | Interface | `cli.py` | Typer app: `scan`, `render`, `publish`, `schema`, `rules`. |
 | Output | `github.py` | `publish`: finds this account's receipt comment on the PR and updates it, or creates one, via `gh api` (no extra deps). |
+| Output | `check.py` | `check`: re-hashes a JSON receipt and compares it with the hidden sha256 line in a posted comment (file, digest, or fetched with `gh`), and compares the receipt's head commit with HEAD (current / behind / diverged). |
 | CI | `action/action.yml` | Composite GitHub Action: install the pinned package, re-render a committed JSON receipt, post/update the sticky comment via `agent-receipts publish`. |
 
 ## 3. Folder and file structure
@@ -59,6 +60,7 @@ agent-receipts/
 │   ├── verify.py
 │   ├── usage.py
 │   ├── redact.py
+│   ├── check.py
 │   ├── policy.py                  # load .agent-receipts.toml
 │   ├── adapters/
 │   │   ├── __init__.py            # registry + auto-detect

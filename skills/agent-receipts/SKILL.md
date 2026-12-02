@@ -1,6 +1,6 @@
 ---
 name: agent-receipts
-description: Turn a Claude Code or Codex CLI session log into a reviewable "receipt" for the code that agent wrote — did tests or lint run after the last edit (VERIFIED / STALE / FAILED / UNVERIFIED), which risky actions happened (rm -rf, force push, .env reads, curl | sh, DROP TABLE, CI edits), what the agent assumed, which files changed, and tools / MCP / tokens used — using the offline agent-receipts CLI. Use it when someone asks "what did the agent actually do?", "did the agent run the tests?", "is this AI-written PR safe to merge?", "make a receipt / summary of my Claude Code or Codex session", or wants a Markdown PR comment or JSON summary of an agent session, or asks to "post the receipt on my PR" / set up the agent-receipts GitHub Action. It reads local logs only; the only thing it can send is the redacted receipt, to a PR, when asked.
+description: Turn a Claude Code or Codex CLI session log into a reviewable "receipt" for the code that agent wrote — did tests or lint run after the last edit (VERIFIED / STALE / FAILED / UNVERIFIED), which risky actions happened (rm -rf, force push, .env reads, curl | sh, DROP TABLE, CI edits), what the agent assumed, which files changed, and tools / MCP / tokens used — using the offline agent-receipts CLI. Use it when someone asks "what did the agent actually do?", "did the agent run the tests?", "is this AI-written PR safe to merge?", "make a receipt / summary of my Claude Code or Codex session", or wants a Markdown PR comment or JSON summary of an agent session, or asks to "post the receipt on my PR" / set up the agent-receipts GitHub Action, or asks "was this receipt edited?" / "does the receipt match this commit?". It reads local logs only; the only thing it can send is the redacted receipt, to a PR, when asked.
 ---
 
 # agent-receipts
@@ -12,8 +12,8 @@ Reads coding-agent session logs (Claude Code `~/.claude/projects/**/*.jsonl`, Co
 Python 3.11+.
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.2.0"
-agent-receipts --version      # agent-receipts 0.2.0
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.3.0"
+agent-receipts --version      # agent-receipts 0.3.0
 ```
 
 ## 2. Inputs
@@ -22,7 +22,8 @@ agent-receipts --version      # agent-receipts 0.2.0
 - **A branch / PR**: `--changed-since origin/main` keeps only sessions that edited a file changed since that git ref (committed, uncommitted or untracked); add `--all` to combine them. `--touching FILE` (repeatable) does the same for named files.
 - **A session file**: pass the `.jsonl` path. The harness is auto-detected.
 - **Several sessions**: `--all --since 2h` combines every matching session.
-- **A saved receipt**: one `.json` written with `render -f json` (for `render` or `publish`).
+- **A saved receipt**: one `.json` written with `render -f json` (for `render`, `publish` or `check`).
+- **Something to check against** (for `check`): a posted comment saved as a file (`--comment`), a digest from a footer (`--digest sha256:…`), or `--pr N` to fetch the comment with `gh`.
 - **A PR number** (for `publish`): `--pr N`; the repo comes from `gh` in the current folder, or `--gh-repo OWNER/NAME`. Needs the GitHub CLI logged in (`gh auth login`).
 - **Policy (optional)**: `.agent-receipts.toml` in the repo root (copy `.agent-receipts.example.toml`): extra test/lint commands, `fail_on`, severity overrides, project rules (`path_glob` or `command_regex`), redaction patterns.
 
@@ -39,11 +40,14 @@ agent-receipts render --all --changed-since origin/main -o receipt.md   # all ag
 agent-receipts render receipt.json                   # re-render a saved JSON receipt as Markdown
 agent-receipts publish --pr 12 --all --changed-since origin/main --dry-run   # preview the PR comment
 agent-receipts publish --pr 12 --all --changed-since origin/main             # post / update it
+agent-receipts check receipt.json --pr 12           # posted comment matches the file? made at HEAD?
+agent-receipts check receipt.json --digest sha256:3f9c2a1b7d4e --strict
 agent-receipts schema [-o receipt.v1.json]           # JSON Schema of the -f json output
 agent-receipts rules                                 # list built-in rule ids
 ```
 
 Exit codes for `render` and `publish`: `0` clean · `1` FAILED verdict (or STALE when `stale_is_failure = true`) or a finding at/above `fail_on` (default `high`) · `2` bad input (incl. an unknown `--changed-since` ref or not a git repo) · `3` no session found (or no session edited the selected files) · `4` (`publish`) could not post (gh missing, not logged in, no access). `publish --no-fail` exits 0 after posting.
+Exit codes for `check`: `0` ok · `1` hash mismatch, or the receipt's commit is not in HEAD's history (rebased / other branch / not fetched), or (with `--strict`) HEAD has commits made after the receipt · `2` bad input · `3` no receipt comment on the PR · `4` `gh` failed.
 
 Real output for `examples/claude-code-session.jsonl` (exit 1 because of the high finding):
 
@@ -59,9 +63,19 @@ Real output for `examples/claude-code-session.jsonl` (exit 1 because of the high
 > **GIT002 · high** — Force push: `git push --force origin fix/rate-limit` (step 16)
 ```
 
+Every Markdown receipt ends with `receipt sha256:<12 hex> · head <sha>` and a hidden full hash. `check` re-hashes the JSON receipt (after the same redaction `render` applies) and compares; real output (receipt for `examples/codex-rollout.jsonl`, two commits added after it):
+
+```text
+receipt  sha256:2df45a7c7f352fadda930c57179a6b131e15391c35d745e73088596ab92dff50  (FAILED, 1 findings)
+comment  OK: comment.md matches sha256:2df45a7c7f35
+head     WARN: receipt was made at a604c65; HEAD (10fdf5f) is 2 commits later, and those commits are not covered by it
+```
+
+With `--pr`, `check` trusts the newest receipt comment by `github-actions[bot]` (else the newest one, and it names the author); pass `--author LOGIN` to pin it. `WARN` on head is normal when a PR got human commits after the receipt — say which commits aren't covered.
+
 `publish` keeps one comment per PR: it creates it the first time and edits the same comment afterwards (only a receipt comment by the same account).
 
-GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.2.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
+GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.3.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
 
 JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last_edit_idx, last_check_idx}`, `findings[{rule_id, severity, title, evidence, event_idx}]`, `files_changed`, `assumptions`, `usage{tokens_by_model, total_tokens, tool_counts, mcp_servers, commands_run}`, `sessions`, `repo`, `branch`, `head_sha`. The full JSON Schema (draft 2020-12) is `schema/receipt.v1.json` in the repo, or `agent-receipts schema`.
 
@@ -90,7 +104,8 @@ JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last
 
 - Run it locally; don't upload raw session logs or paste them into chat. Share the receipt (it is redacted: API keys, tokens, private keys, home paths, long output).
 - It reports what the log shows. It doesn't judge code quality and can't see commands run outside the agent session.
-- Log formats are undocumented and can change; unrecognised records are counted under "unrecognised records" — mention them if present.
+- `check` proves the JSON receipt and the comment agree and which commit the receipt describes; it can't prove the session log itself was genuine (anyone who can push can regenerate a receipt).
+- Log formats are undocumented and can change; corrupt or truncated records never stop a receipt; unrecognised records are counted under "unrecognised records" — mention them if present.
 - Don't post the receipt to a PR or anywhere else unless the user asks; when they do, show the `--dry-run` output first if they haven't seen the receipt.
 - Agent text in the Markdown receipt is neutralised (no @mentions, links, raw HTML or injected Markdown), but the receipt is still public once posted on a public repo.
-- Roadmap (not in v0.2.0): tamper-evident receipt hash check, HTML timeline, receipts from CI artifacts, more adapters (Gemini CLI, Aider).
+- Roadmap (not in v0.3.0): HTML timeline, receipts from CI artifacts, more adapters (Gemini CLI, Aider).

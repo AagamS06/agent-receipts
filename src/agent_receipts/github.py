@@ -96,6 +96,28 @@ class Publisher:
                 found = int(cid)
         return found
 
+    def receipt_comments(self, pr: int) -> list[tuple[str, str]]:
+        """Every receipt comment on ``pr`` as (author login, body), oldest first."""
+        out = self._api(
+            [
+                "--paginate",
+                f"repos/{self.repo}/issues/{pr}/comments",
+                "--jq",
+                ".[] | select(.body | startswith("
+                + json.dumps(MARKER)
+                + ")) | [.user.login, .body] | @json",
+            ]
+        )
+        found: list[tuple[str, str]] = []
+        for line in out.splitlines():
+            try:
+                user, body = json.loads(line)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(user, str) and isinstance(body, str):
+                found.append((user, body))
+        return found
+
     def upsert(self, pr: int, body: str) -> tuple[str, str]:
         """Post ``body`` on PR ``pr``. Returns (``"created"`` | ``"updated"``, comment URL)."""
         if not body.startswith(MARKER):

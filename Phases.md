@@ -61,8 +61,8 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 - [x] `action/action.yml` composite Action: render from committed JSON receipt, sticky comment (0.2.0)
 - [x] `agent-receipts publish --pr N` (uses local `gh`; `--dry-run`, `--no-fail`; 0.2.0)
 - [x] Markdown injection hardening (mentions, HTML, links, newlines, marker spoofing, size caps; 0.2.0)
-- [ ] Receipt hash + head SHA footer (tamper-evident)
-- [ ] Large-file + corrupt-file fuzz tests
+- [x] Receipt hash + head SHA footer (tamper-evident) + `agent-receipts check` (0.3.0)
+- [x] Large-file + corrupt-file fuzz tests (seeded; found and fixed Codex adapter crashes; 0.3.0)
 - [ ] Dependabot + CodeQL
 - [ ] Docs: troubleshooting, "how verdicts work", rule catalogue
 
@@ -80,6 +80,9 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 - [ ] Collect feedback issues; triage into Backlog
 
 **Exit criteria:** 10 repos using the Action or CLI; 3 external issues/PRs; post-launch notes in Memory.md.
+
+### Shipped in v0.3.0 (2026-12-02)
+Tamper-evident footer (full sha256 + head commit, hidden machine-readable line), `check` command (vs `--comment`, `--digest` or `--pr`; head current / behind / diverged; `--strict`), Action output `sha256`, idempotent redaction, adapters that count malformed records instead of crashing (fuzz-found), seeded fuzz + 10k-event/5 MB-line tests; 109 tests.
 
 ### Shipped in v0.2.0 (2026-11-27)
 `publish --pr N` (sticky comment via `gh`, only edits its own comment), composite GitHub Action `action/action.yml` (+ `examples/agent-receipts-workflow.yml`), `render`/`publish` accept a saved JSON receipt, PR-comment injection hardening and size caps; 92 tests.
