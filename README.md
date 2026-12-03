@@ -192,6 +192,12 @@ Optional: copy `.agent-receipts.example.toml` to `.agent-receipts.toml` in your 
 
 ## Launch video
 
+**Built It. Bragging About It. · Ep. 7 — agent-receipts v0.3.0: tamper-evident receipts** (36 s: the problem, then the solution)
+
+[![Ep. 7 cover](docs/media/agent-receipts-ep7-cover.jpg)](docs/media/agent-receipts-ep7.mp4)
+
+[Full episode](docs/media/agent-receipts-ep7.mp4) · [Clip 1: the problem](docs/media/agent-receipts-ep7-clip1.mp4) · [Clip 2: the solution](docs/media/agent-receipts-ep7-clip2.mp4) · [Plan](docs/media/agent-receipts-ep7-plan.md)
+
 **Built It. Bragging About It. · Ep. 5 — agent-receipts v0.1.0** (38 s: the problem, then the solution)
 
 [![Ep. 5 cover](docs/media/agent-receipts-ep5-cover.jpg)](https://github.com/AagamS06/agent-receipts/releases/download/v0.1.0/agent-receipts-ep5.mp4)
