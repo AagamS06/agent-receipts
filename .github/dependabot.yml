@@ -1,0 +1,25 @@
+# Weekly dependency updates (Rules.md §8). Grouped so one PR covers each ecosystem.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /action
+    schedule:
+      interval: weekly
+    groups:
+      composite-action:
+        patterns: ["*"]

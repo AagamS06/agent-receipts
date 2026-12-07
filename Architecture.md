@@ -68,9 +68,7 @@ agent-receipts/
 │   │   ├── claude_code.py
 │   │   └── codex.py
 │   ├── risk/
-│   │   ├── __init__.py
-│   │   ├── engine.py
-│   │   └── rules.py               # built-in rules
+│   │   └── __init__.py            # rule engine + 25 built-in rules as data (id, severity, why, pattern, example)
 │   └── render/
 │       ├── markdown.py
 │       ├── templates/receipt.md.j2
@@ -82,8 +80,13 @@ agent-receipts/
 │   ├── test_verify.py
 │   ├── test_risk.py
 │   └── test_redact.py
+├── docs/
+│   ├── rules.md                   # generated: agent-receipts rules -f markdown (CI checks drift)
+│   ├── verdicts.md
+│   └── troubleshooting.md
 ├── action/action.yml
-└── .github/workflows/ci.yml
+├── .github/dependabot.yml
+└── .github/workflows/ci.yml, codeql.yml
 ```
 
 ## 4. Tech stack (and why)
@@ -163,6 +166,6 @@ class Receipt(BaseModel):
 agent-receipts scan    [--since 24h] [--harness all|claude_code|codex] [--repo .]
 agent-receipts render  [--format md|json] [--out FILE] [--base main]
 agent-receipts ls      [--since 7d]
-agent-receipts rules   # list built-in + policy rules
+agent-receipts rules   [-f table|markdown|json] [-o FILE] [--check docs/rules.md]
 ```
 Exit codes: `0` ok, `1` high/critical findings (when `--fail-on high`), `2` usage error, `3` no matching session.

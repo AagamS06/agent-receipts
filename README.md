@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)
-![Version](https://img.shields.io/badge/version-0.3.0-2B8A3E)
+![Version](https://img.shields.io/badge/version-0.4.0-2B8A3E)
 [![CI](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml/badge.svg)](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml)
 ![Claude skill](https://img.shields.io/badge/Claude-skill-D97757)
 ![Local-first](https://img.shields.io/badge/data-stays%20local-2B8A3E)
@@ -32,11 +32,12 @@ Built from a gap analysis of YC **Fall 2026** and **Summer 2026** companies. The
 
 ## Features
 
-| | v0.3.0 | Later |
+| | v0.4.0 | Later |
 |---|---|---|
 | Claude Code + Codex CLI adapters (rollout files and `codex exec --json`) → one event schema | ✅ | Gemini CLI, Aider, Cursor |
 | Verification verdict: `VERIFIED` / `STALE` / `FAILED` / `UNVERIFIED`, with the reason | ✅ | hunk → step attribution |
-| 19 deterministic risk rules (FS, GIT, SEC, NET, PERM, DB, CI) + `.agent-receipts.toml` overrides and project rules | ✅ | more rules, org policy packs |
+| 25 deterministic risk rules (FS, GIT, SEC, NET, PERM, DB, CI) + `.agent-receipts.toml` overrides and project rules | ✅ (25 since 0.4.0) | org policy packs |
+| [Rule catalogue](docs/rules.md) generated from the rules themselves (why each one matters, a tested example, the pattern); `rules -f markdown / json` | ✅ (0.4.0) | |
 | Secret redaction (key patterns, entropy, home paths, truncation) before any output | ✅ | |
 | Markdown (PR comment) and JSON receipts, `scan` table of recent sessions; `render` also re-renders a saved JSON receipt | ✅ | HTML timeline |
 | Published JSON Schema for receipts (`schema/receipt.v1.json`, `agent-receipts schema`) | ✅ (0.1.1) | |
@@ -56,7 +57,7 @@ Python 3.11+ · Typer · Pydantic v2 · Rich · Jinja2 · pytest · ruff · mypy
 ## Getting started
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.3.0"   # or: pipx install ...
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.4.0"   # or: pipx install ...
 
 agent-receipts scan --since 24h                 # recent Claude Code / Codex sessions + verdicts
 agent-receipts render                           # receipt for the latest session in this repo
@@ -66,7 +67,8 @@ agent-receipts render --all --changed-since origin/main   # every session that e
 agent-receipts scan --repo . --touching src/app.py        # sessions that edited one file
 agent-receipts publish --pr 12 --all --changed-since origin/main   # post/update the receipt on PR #12 (uses gh)
 agent-receipts schema -o receipt.v1.json        # JSON Schema for `-f json` receipts
-agent-receipts rules                            # list the built-in rules
+agent-receipts rules                            # list the built-in rules and why each matters
+agent-receipts rules -f json                    # the same as data (or -f markdown: the catalogue)
 ```
 
 Try it without any logs of your own, using the example sessions in the repo:
@@ -151,7 +153,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AagamS06/agent-receipts/action@v0.3.0
+      - uses: AagamS06/agent-receipts/action@v0.4.0
         with:
           receipt: .agent-receipts/receipt.json   # default
           require-receipt: "false"                # "true": every PR must carry a receipt
@@ -182,7 +184,7 @@ If someone edits the JSON after it was posted (say, `FAILED` → `VERIFIED`), th
 
 Everything taken from a session log is treated as untrusted. In the Markdown receipt, agent text is collapsed to one line, raw HTML is escaped, `@mentions` are defused (nobody gets pinged), links and URLs become inert code, and Markdown punctuation is escaped, so a log can't fake a heading, a table row, an "approved" note or the receipt marker. Long receipts are capped (100 files, 50 extra findings) to stay under GitHub's comment limit.
 
-Optional: copy `.agent-receipts.example.toml` to `.agent-receipts.toml` in your project to add your own test commands, change rule severities or add project rules.
+Optional: copy `.agent-receipts.example.toml` to `.agent-receipts.toml` in your project to add your own test commands, change rule severities (`"off"` turns a rule off) or add project rules. Every rule is explained in the [rule catalogue](docs/rules.md); verdict edge cases in [How verdicts work](docs/verdicts.md); common errors in [Troubleshooting](docs/troubleshooting.md).
 
 ## Use it with Claude (skill)
 
@@ -212,6 +214,7 @@ src/agent_receipts/   cli · models · schema · discovery · classify · verify
   risk/               rule engine + built-in rules
   render/             Markdown + JSON
 tests/                fixtures (synthetic sessions) + unit tests
+docs/                 rules.md (generated catalogue) · verdicts.md · troubleshooting.md
 examples/             sample sessions to try the CLI on
 schema/               receipt.v1.json (generated JSON Schema)
 action/action.yml     composite GitHub Action (sticky PR comment)
@@ -221,7 +224,7 @@ Full tree in [Architecture.md](Architecture.md#3-folder-and-file-structure).
 
 ## Roadmap
 
-Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0). Next: Dependabot + CodeQL, docs (troubleshooting, how verdicts work, rule catalogue), more rules → Phase 4 Launch. Checklists and exit criteria in [Phases.md](Phases.md).
+Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), and in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL. Next: Phase 4 Launch (HTML receipt with timeline, demo GIF, PyPI). Checklists and exit criteria in [Phases.md](Phases.md).
 
 ## Docs
 
@@ -233,6 +236,9 @@ Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching
 | [Phases.md](Phases.md) | Phase-by-phase tasks and exit criteria |
 | [Design.md](Design.md) | Palette, themes, typography, components, accessibility |
 | [Memory.md](Memory.md) | Short handoff: decisions, status, next steps |
+| [docs/rules.md](docs/rules.md) | Rule catalogue (generated; CI fails if it drifts) |
+| [docs/verdicts.md](docs/verdicts.md) | How VERIFIED / FAILED / STALE / UNVERIFIED are decided, with worked examples |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | No session found, wrong verdict, false positives, `publish` / Action / `check` problems |
 | [skills/agent-receipts/SKILL.md](skills/agent-receipts/SKILL.md) | Claude skill |
 
 ## Contributing

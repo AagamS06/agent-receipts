@@ -22,6 +22,7 @@ Gaps observed in YC F26/S26 listings: verification bottleneck (Workers IO, Simul
 - `--changed-since REF` = `git diff --name-only REF` + untracked files, so uncommitted agent work counts.
 - Receipt hash = sha256 of `json.dumps(model_dump(mode="json"), sort_keys=True)` of the redacted receipt (same canonical form as v0.2, so the old 12-char footer is a prefix of the new hash). Redaction must stay idempotent (already-truncated text is left alone) or `check` on a saved JSON would not match the posted comment (2026-12-02).
 - `check` proves JSON ↔ comment ↔ commit consistency, not that the session log is genuine; signing is backlog.
+- Rules are data with a one-line `why` and a tested example (2026-12-07); `docs/rules.md` is generated from them, never edited by hand (`agent-receipts rules -f markdown -o docs/rules.md`). New rules must come with an example that fires and near misses that don't. Command rules that start with `^` should allow an optional `sudo ` prefix when the risk is the same with root (PERM003 does).
 - JSON Schema is generated from the pydantic models (`mode="serialization"`) and committed; a test fails on drift. A pydantic upgrade can change the output wording: regenerate with `agent-receipts schema -o schema/receipt.v1.json` and review the diff.
 
 ## Status
@@ -30,12 +31,14 @@ Gaps observed in YC F26/S26 listings: verification bottleneck (Workers IO, Simul
 - **Done (v0.1.1, 2026-11-23):** `schema` command + `schema/receipt.v1.json` (draft 2020-12, fixtures validated against it); touched-files matching (`--touching`, `--changed-since`, "Edits here" in `scan`); `mypy --strict` clean and enforced in CI; 72 tests.
 - **Done (v0.2.0, 2026-11-27):** `publish --pr N` (sticky comment through `gh api`, `--dry-run`, `--no-fail`, exit 4 on post failure); composite Action `action/action.yml` posting a committed receipt JSON (inputs receipt / pr / require-receipt / fail-on-findings; outputs verdict / posted); `render` and `publish` accept a saved `.json` receipt; Markdown injection hardening (`md_text` / `md_code` filters) + caps (100 files, 50 extra findings); CI smoke-tests `publish --dry-run`; 92 tests. The Action was tested with a simulated `gh`, not yet on a real PR.
 - **Done (v0.3.0, 2026-12-02):** tamper-evident footer: visible `receipt sha256:<12> · head <7>` plus hidden `<!-- agent-receipts:sha256=<64> head=<sha> -->` (untrusted text is HTML-escaped, so only the footer can produce it); `check` command compares a JSON receipt with `--comment FILE`, `--digest` or `--pr N` (fetched via `gh`; trusts `github-actions[bot]` first, `--author` to pin) and checks the receipt head vs HEAD (current / behind = WARN, `--strict` fails / diverged or unknown = fail); Action output `sha256`; CI smoke-tests check catching an edited receipt. Seeded fuzz tests found crashes in the Codex adapter on wrong-typed fields — both adapters now coerce via `adapters/_safe.py` and count a malformed record as unrecognised instead of failing the session. 109 tests.
-- **Next:** Dependabot + CodeQL, docs (troubleshooting, how verdicts work, rule catalogue); then more rules (25 target) and the Phase 4 HTML receipt.
+- **Done (v0.4.0, 2026-12-07):** 25 rules (new GIT006 branch/tag deletion, SEC004 TLS checks off, NET003 uploads, PERM003 system changes, DB003 DELETE/UPDATE without WHERE, CI004 git hooks / pre-commit); each rule carries `why` + `example`/`example_path`, and a test runs every example through `scan`; `rules -f table|markdown|json`, `-o`, `--check`; generated `docs/rules.md` (test + CI drift check); hand-written `docs/verdicts.md` and `docs/troubleshooting.md`; `.github/dependabot.yml` (pip, workflows, composite action) + `codeql.yml` (python + actions, security-extended). No new finding on any example/fixture (checked before/after). 189 tests.
+- **Next:** Phase 4: HTML receipt with timeline (Design.md), demo GIF + example receipt in README; then the CI-artifact input for the Action.
 - **Backlog:** see [Phases.md](Phases.md#backlog-post-launch).
 
 ## Needs Aagam
 - Try the Action on a real PR in one of your repos (copy `examples/agent-receipts-workflow.yml`), and run `agent-receipts publish --pr N` once with your own `gh` login.
 - Publishing to PyPI (Phase 4) needs your account.
+- Optional: in repo Settings > Code security, turn on Dependabot alerts / security updates (the committed `dependabot.yml` already gives weekly version-update PRs). If GitHub's CodeQL "default setup" is ever switched on, delete `.github/workflows/codeql.yml` (the two can't run together).
 
 ## Open questions
 1. ~~Best way to get receipts into CI~~ → both: `publish` locally, or a committed receipt + Action (2026-11-27). Later: CI-artifact input.

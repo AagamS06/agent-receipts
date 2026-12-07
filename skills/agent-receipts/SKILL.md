@@ -12,8 +12,8 @@ Reads coding-agent session logs (Claude Code `~/.claude/projects/**/*.jsonl`, Co
 Python 3.11+.
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.3.0"
-agent-receipts --version      # agent-receipts 0.3.0
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.4.0"
+agent-receipts --version      # agent-receipts 0.4.0
 ```
 
 ## 2. Inputs
@@ -43,7 +43,8 @@ agent-receipts publish --pr 12 --all --changed-since origin/main             # p
 agent-receipts check receipt.json --pr 12           # posted comment matches the file? made at HEAD?
 agent-receipts check receipt.json --digest sha256:3f9c2a1b7d4e --strict
 agent-receipts schema [-o receipt.v1.json]           # JSON Schema of the -f json output
-agent-receipts rules                                 # list built-in rule ids
+agent-receipts rules                                 # list the 25 built-in rules with why each matters
+agent-receipts rules -f json                         # same, as data (id, severity, title, why, patterns, example)
 ```
 
 Exit codes for `render` and `publish`: `0` clean · `1` FAILED verdict (or STALE when `stale_is_failure = true`) or a finding at/above `fail_on` (default `high`) · `2` bad input (incl. an unknown `--changed-since` ref or not a git repo) · `3` no session found (or no session edited the selected files) · `4` (`publish`) could not post (gh missing, not logged in, no access). `publish --no-fail` exits 0 after posting.
@@ -75,7 +76,7 @@ With `--pr`, `check` trusts the newest receipt comment by `github-actions[bot]` 
 
 `publish` keeps one comment per PR: it creates it the first time and edits the same comment afterwards (only a receipt comment by the same account).
 
-GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.3.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
+GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.4.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
 
 JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last_edit_idx, last_check_idx}`, `findings[{rule_id, severity, title, evidence, event_idx}]`, `files_changed`, `assumptions`, `usage{tokens_by_model, total_tokens, tool_counts, mcp_servers, commands_run}`, `sessions`, `repo`, `branch`, `head_sha`. The full JSON Schema (draft 2020-12) is `schema/receipt.v1.json` in the repo, or `agent-receipts schema`.
 
@@ -91,12 +92,14 @@ JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last
 | Rule ids | Area |
 |---|---|
 | FS001–FS002 | recursive force delete, `find -delete` / `shred` |
-| GIT001–GIT005 | push, force push, hard reset/clean, history rewrite, `--no-verify` |
-| SEC001–SEC003 | secrets files (`.env`, keys), secret-looking tokens in commands, printing env |
-| NET001–NET002 | `curl … \| sh`, package installs |
-| PERM001–PERM002 | `sudo`, world-writable `chmod` |
-| DB001–DB002 | destructive SQL, migration edits |
-| CI001–CI003 | CI config edits, dependency manifests, skipped tests |
+| GIT001–GIT006 | push, force push, hard reset/clean, history rewrite, `--no-verify`, deleted branch/tag (`branch -D`, `push --delete`) |
+| SEC001–SEC004 | secrets files (`.env`, keys), secret-looking tokens in commands, printing env, TLS checks turned off (`curl -k`, `sslVerify false`, `--trusted-host`) |
+| NET001–NET003 | `curl … \| sh`, package installs, uploads (`curl -d/-F/-T`, `scp`/`rsync` to a host) |
+| PERM001–PERM003 | `sudo`, world-writable `chmod`, system changes (`/etc` writes, `chown -R`, `systemctl restart`, `crontab -r`) |
+| DB001–DB003 | destructive SQL, migration edits, `DELETE`/`UPDATE` without `WHERE` |
+| CI001–CI004 | CI config edits, dependency manifests, skipped tests, git hooks / pre-commit changes |
+
+When a finding looks like a false positive, run `agent-receipts rules` (or read `docs/rules.md` in the repo) for why the rule exists; the user can turn it off or re-grade it with `[risk.overrides] RULEID = "off"` (or a severity) in `.agent-receipts.toml`. Verdict edge cases are explained in `docs/verdicts.md`, common errors in `docs/troubleshooting.md`.
 
 `step N` = position in the merged event timeline. Lead with the verdict and the high/critical findings; quote the evidence, and say plainly when a check's exit code wasn't recorded.
 
@@ -108,4 +111,4 @@ JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last
 - Log formats are undocumented and can change; corrupt or truncated records never stop a receipt; unrecognised records are counted under "unrecognised records" — mention them if present.
 - Don't post the receipt to a PR or anywhere else unless the user asks; when they do, show the `--dry-run` output first if they haven't seen the receipt.
 - Agent text in the Markdown receipt is neutralised (no @mentions, links, raw HTML or injected Markdown), but the receipt is still public once posted on a public repo.
-- Roadmap (not in v0.3.0): HTML timeline, receipts from CI artifacts, more adapters (Gemini CLI, Aider).
+- Roadmap (not in v0.4.0): HTML timeline, receipts from CI artifacts, more adapters (Gemini CLI, Aider).

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -33,7 +34,7 @@ from agent_receipts.policy import Policy, load_policy
 from agent_receipts.receipt import build
 from agent_receipts.redact import Redactor
 from agent_receipts.render import full_digest, to_json, to_markdown
-from agent_receipts.risk import RULES, fails
+from agent_receipts.risk import RULES, catalogue_json, catalogue_markdown, fails
 from agent_receipts.schema import schema_text
 
 app = typer.Typer(
@@ -437,14 +438,48 @@ def schema(
 
 
 @app.command()
-def rules() -> None:
-    """List built-in risk rules."""
-    table = Table(title="Built-in rules")
-    for col in ("Id", "Severity", "Title"):
-        table.add_column(col)
-    for r in RULES:
-        table.add_row(r.id, r.severity, r.title)
-    console.print(table)
+def rules(
+    fmt: str = typer.Option("table", "--format", "-f", help="table | markdown | json"),
+    out: Path = typer.Option(None, "--out", "-o", help="Write to a file instead of stdout."),
+    check: Path = typer.Option(
+        None, "--check", help="Exit 1 if this Markdown catalogue differs from the current rules."
+    ),
+) -> None:
+    """List built-in risk rules (or write the rule catalogue as Markdown / JSON)."""
+    if check:
+        if not check.is_file():
+            console.print(f"[red]error:[/red] no such file: {check}")
+            raise typer.Exit(code=2)
+        if check.read_text(encoding="utf-8") != catalogue_markdown():
+            console.print(
+                f"{check} is out of date; run: agent-receipts rules -f markdown -o {check}"
+            )
+            raise typer.Exit(code=1)
+        console.print(f"{check} is up to date.")
+        return
+    if fmt not in {"table", "markdown", "json"}:
+        console.print(f"[red]error:[/red] unknown format {fmt!r}; use table, markdown or json")
+        raise typer.Exit(code=2)
+    if fmt == "table":
+        if out:
+            console.print("[red]error:[/red] --out needs --format markdown or json")
+            raise typer.Exit(code=2)
+        table = Table(title=f"Built-in rules ({len(RULES)})")
+        for col in ("Id", "Severity", "Title", "Why"):
+            table.add_column(col)
+        for r in RULES:
+            table.add_row(r.id, r.severity, r.title, r.why)
+        console.print(table)
+        return
+    text = (
+        catalogue_markdown() if fmt == "markdown" else json.dumps(catalogue_json(), indent=2) + "\n"
+    )
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        console.print(f"Wrote {out}")
+    else:
+        typer.echo(text, nl=False)
 
 
 if __name__ == "__main__":

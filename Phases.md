@@ -41,7 +41,7 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 
 **Goal:** a receipt that is safe to paste into a public PR.
 
-- [ ] Rule engine + 25 built-in rules (FS, GIT, SEC, NET, DB, CI, PERM) — engine done, 19 rules so far
+- [x] Rule engine + 25 built-in rules (FS, GIT, SEC, NET, DB, CI, PERM) (0.4.0; every rule carries a tested example)
 - [x] `.agent-receipts.toml` policy: custom test commands, rule severity overrides, allowlist
 - [x] `redact.py` — key patterns, entropy, truncation, home-path masking
 - [x] Markdown renderer (Jinja2) following Design.md receipt layout
@@ -63,8 +63,8 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 - [x] Markdown injection hardening (mentions, HTML, links, newlines, marker spoofing, size caps; 0.2.0)
 - [x] Receipt hash + head SHA footer (tamper-evident) + `agent-receipts check` (0.3.0)
 - [x] Large-file + corrupt-file fuzz tests (seeded; found and fixed Codex adapter crashes; 0.3.0)
-- [ ] Dependabot + CodeQL
-- [ ] Docs: troubleshooting, "how verdicts work", rule catalogue
+- [x] Dependabot + CodeQL (0.4.0)
+- [x] Docs: troubleshooting, "how verdicts work", rule catalogue (generated from the rules, CI drift check; 0.4.0)
 
 **Exit criteria:** Action used on this repo's own PRs for 2 weeks without a false-critical; CI time < 3 min.
 
@@ -80,6 +80,9 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 - [ ] Collect feedback issues; triage into Backlog
 
 **Exit criteria:** 10 repos using the Action or CLI; 3 external issues/PRs; post-launch notes in Memory.md.
+
+### Shipped in v0.4.0 (2026-12-07)
+25 built-in rules (new: GIT006 branch/tag deletion, SEC004 TLS checks off, NET003 uploads, PERM003 system changes, DB003 DELETE/UPDATE without WHERE, CI004 git hooks / pre-commit); rules carry `why` + tested examples; `rules -f markdown|json`, `--check`; generated `docs/rules.md` (CI drift check); `docs/verdicts.md`, `docs/troubleshooting.md`; Dependabot (pip, Actions, composite action) + CodeQL (Python, Actions); 189 tests.
 
 ### Shipped in v0.3.0 (2026-12-02)
 Tamper-evident footer (full sha256 + head commit, hidden machine-readable line), `check` command (vs `--comment`, `--digest` or `--pr`; head current / behind / diverged; `--strict`), Action output `sha256`, idempotent redaction, adapters that count malformed records instead of crashing (fuzz-found), seeded fuzz + 10k-event/5 MB-line tests; 109 tests.

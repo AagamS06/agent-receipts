@@ -23,6 +23,8 @@ jobs:
       - run: pytest
       - name: Committed JSON Schema is up to date
         run: agent-receipts schema --check schema/receipt.v1.json
+      - name: Committed rule catalogue is up to date
+        run: agent-receipts rules --check docs/rules.md
       - name: Smoke test the CLI on the examples
         run: |
           agent-receipts --version
