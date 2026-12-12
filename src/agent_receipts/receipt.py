@@ -59,14 +59,36 @@ def usage(events: list[Event]) -> UsageSummary:
     return u
 
 
-def build(sessions: list[Session], policy: Policy, repo_dir: str | None = None) -> Receipt:
+def merged_events(sessions: list[Session], policy: Policy) -> list[Event]:
+    """All events of ``sessions`` in start order, renumbered from 0 and classified.
+
+    Step numbers in a receipt (findings, verdict) refer to this numbering.
+    """
     events: list[Event] = []
     for s in sorted(sessions, key=lambda s: s.started_at or datetime.min.replace(tzinfo=UTC)):
         for ev in s.events:
-            events.append(ev.model_copy(update={"idx": len(events)}))
+            # deep: classify() fills labels/check_commands, which must not leak into the
+            # caller's session (building twice used to double the check names).
+            events.append(ev.model_copy(update={"idx": len(events)}, deep=True))
     classify(events, policy)
+    return events
+
+
+def repo_root(sessions: list[Session], repo_dir: str | None = None) -> str | None:
+    """The git top level the sessions worked in (or their cwd when it is not a repo)."""
     cwd = repo_dir or next((s.cwd for s in sessions if s.cwd), None)
-    root = _git(cwd, "rev-parse", "--show-toplevel") or cwd
+    return _git(cwd, "rev-parse", "--show-toplevel") or cwd
+
+
+def build(
+    sessions: list[Session],
+    policy: Policy,
+    repo_dir: str | None = None,
+    events: list[Event] | None = None,
+) -> Receipt:
+    if events is None:
+        events = merged_events(sessions, policy)
+    root = repo_root(sessions, repo_dir)
     files: list[str] = []
     for ev in events:
         if ev.kind == "file_edit":

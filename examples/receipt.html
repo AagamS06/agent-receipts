@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; script-src &#39;unsafe-inline&#39;; img-src data:; base-uri &#39;none&#39;; form-action &#39;none&#39;">
+<meta name="referrer" content="no-referrer">
+<meta name="generator" content="agent-receipts/0.5.0">
+<title>Agent receipt · VERIFIED · acme-api</title>
+<style>:root{--bg:#FAFAF7;--surface:#FFFFFF;--border:#E4E2DC;--text:#1B1C1E;--text-muted:#6B6E73;
+--accent:#3B5BDB;--verified:#2B8A3E;--stale:#B26A00;--failed:#C92A2A;--unverified:#5F6B7A;
+--sev-critical:#C92A2A;--sev-high:#D9480F;--sev-medium:#B08900;--sev-low:#1971C2;--sev-info:#5F6B7A;
+--sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111214;--surface:#1A1C1F;
+--border:#2C2F33;--text:#E8E8E6;--text-muted:#9A9DA3;--accent:#7C93F5;--verified:#51CF66;
+--stale:#FFB84D;--failed:#FF6B6B;--unverified:#A5B1C2;--sev-critical:#FF6B6B;--sev-high:#FF8A4C;
+--sev-medium:#F2C94C;--sev-low:#74C0FC;--sev-info:#A5B1C2;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111214;--surface:#1A1C1F;--border:#2C2F33;--text:#E8E8E6;
+--text-muted:#9A9DA3;--accent:#7C93F5;--verified:#51CF66;--stale:#FFB84D;--failed:#FF6B6B;
+--unverified:#A5B1C2;--sev-critical:#FF6B6B;--sev-high:#FF8A4C;--sev-medium:#F2C94C;
+--sev-low:#74C0FC;--sev-info:#A5B1C2;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.5 var(--sans)}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+header.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+header.top h1{font-size:20px;line-height:1.25;font-weight:600;margin:0}
+.meta{font:12px/1.5 var(--mono);color:var(--text-muted);overflow-wrap:anywhere}
+button.theme{font:12px var(--sans);color:var(--text);background:var(--surface);border:1px solid var(--border);
+border-radius:4px;padding:4px 8px;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px;margin:16px 0}
+.verdict{border-left:4px solid var(--status);background:color-mix(in srgb,var(--status) 10%,var(--surface));
+border-radius:8px;padding:12px 16px;margin:16px 0}
+.verdict .word{font-size:20px;font-weight:600;line-height:1.25;color:var(--status)}
+.verdict p{margin:4px 0 0;font-size:14px;color:var(--text-muted);overflow-wrap:anywhere}
+.s-VERIFIED{--status:var(--verified)}.s-STALE{--status:var(--stale)}
+.s-FAILED{--status:var(--failed)}.s-UNVERIFIED{--status:var(--unverified)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px}
+.tile .n{font:600 25px/1.25 var(--mono);font-variant-numeric:tabular-nums}
+.tile .n.small{font-size:16px;line-height:1.6}
+.tile .l{font-size:12px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em}
+@media (max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}ol.tl li{grid-template-columns:28px 16px 1fr;padding-left:6px}}
+h2{font-size:16px;font-weight:600;margin:0 0 8px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-size:12px;color:var(--text-muted);font-weight:600;text-transform:uppercase}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td.rule{white-space:nowrap}
+code,.mono{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
+.badge{display:inline-block;font:600 11px/1.4 var(--sans);text-transform:uppercase;padding:2px 6px;
+border-radius:4px;color:var(--sev);background:color-mix(in srgb,var(--sev) 12%,transparent)}
+.sev-critical{--sev:var(--sev-critical)}.sev-high{--sev:var(--sev-high)}.sev-medium{--sev:var(--sev-medium)}
+.sev-low{--sev:var(--sev-low)}.sev-info{--sev:var(--sev-info)}
+details summary{cursor:pointer;color:var(--accent);font-size:14px;margin-top:8px}
+ol.tl{list-style:none;margin:0;padding:0}
+ol.tl li{display:grid;grid-template-columns:52px 20px 1fr;gap:8px;padding:4px 0 4px 12px;
+border-left:3px solid transparent;font-size:14px;align-items:baseline}
+ol.tl li.span{border-left-color:var(--status);background:color-mix(in srgb,var(--status) 6%,transparent)}
+ol.tl li.span-start{border-top-left-radius:6px}ol.tl li.span-end{border-bottom-left-radius:6px}
+ol.tl .idx{font:12px var(--mono);color:var(--text-muted);font-variant-numeric:tabular-nums;text-align:right}
+ol.tl .g{font-family:var(--mono);text-align:center;color:var(--text-muted)}
+ol.tl li.k-edit .g{color:var(--accent)}ol.tl li.k-check .g{color:var(--verified)}
+ol.tl li.k-check.bad .g{color:var(--failed)}
+ol.tl li.risky .g{color:var(--sev-high)}
+ol.tl .body{min-width:0;overflow-wrap:anywhere}
+ol.tl .kind{font-size:12px;color:var(--text-muted);margin-right:6px}
+ol.tl .detail,ol.tl .t{font-size:12px;color:var(--text-muted);margin-left:6px}
+ol.tl li.k-gap{color:var(--text-muted);font-style:italic}
+.tag{font:600 11px var(--sans);color:var(--status);margin-left:6px;text-transform:uppercase}
+.ok{color:var(--verified)}.bad-t{color:var(--failed)}
+.note{font-size:12px;color:var(--text-muted);margin:8px 0 0}
+dl.kv{display:grid;grid-template-columns:1fr auto;gap:4px 16px;margin:0;font-size:14px}
+dl.kv dt{overflow-wrap:anywhere}dl.kv dd{margin:0;font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+ul.plain{margin:0;padding-left:20px;font-size:14px}
+footer{font:12px/1.5 var(--mono);color:var(--text-muted);margin-top:24px;overflow-wrap:anywhere}
+@media print{button.theme{display:none}.card,.tile{break-inside:avoid}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+<div>
+<h1>Agent receipt</h1>
+<div class="meta">acme-api · 2026-12-12 05:07 UTC</div>
+</div>
+<button class="theme" id="theme" type="button" aria-label="Switch between light and dark theme">Theme</button>
+</header>
+<main>
+<section class="verdict s-VERIFIED" aria-label="Verdict">
+<div class="word"><span aria-hidden="true">✔</span> VERIFIED</div>
+<p><code>pytest -q &amp;&amp; ruff check .</code> ran at step 14 after the final edit (step 12) and passed.</p>
+</section>
+
+<section class="stats" aria-label="Summary">
+<div class="tile"><div class="n">2</div><div class="l">Files changed</div></div>
+<div class="tile"><div class="n">3</div><div class="l">Commands run</div></div>
+<div class="tile"><div class="n small">1 high</div><div class="l">Findings</div></div>
+<div class="tile"><div class="n">12k</div><div class="l">Tokens</div></div>
+</section>
+
+<section class="card" aria-labelledby="h-findings">
+<h2 id="h-findings">Findings (1)</h2>
+<table>
+<thead><tr><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">What happened</th><th scope="col" class="num">Step</th></tr></thead>
+<tbody>
+<tr><td><span class="badge sev-high">high</span></td><td class="mono rule">GIT002</td><td>Force push: <code>git push --force origin fix/rate-limit</code></td><td class="num mono"><a href="#step-16">16</a></td></tr>
+</tbody>
+</table>
+</section>
+
+<section class="card s-VERIFIED" aria-labelledby="h-timeline">
+<h2 id="h-timeline">Timeline</h2>
+<ol class="tl">
+<li id="step-0" class="k-user">
+<span class="idx">0</span>
+<span class="g" aria-hidden="true">●</span>
+<span class="body"><span class="kind">User</span>The rate limiter lets bursts through. Fix it and make sure tests pass.<span class="t">01:00:00</span></span>
+</li>
+<li id="step-3" class="k-read">
+<span class="idx">3</span>
+<span class="g" aria-hidden="true">○</span>
+<span class="body"><span class="kind">Read</span>src/limiter.py<span class="t">01:00:05</span></span>
+</li>
+<li id="step-6" class="k-edit">
+<span class="idx">6</span>
+<span class="g" aria-hidden="true">✎︎</span>
+<span class="body"><span class="kind">Edit</span>src/limiter.py<span class="t">01:00:20</span></span>
+</li>
+<li id="step-8" class="k-edit">
+<span class="idx">8</span>
+<span class="g" aria-hidden="true">✎︎</span>
+<span class="body"><span class="kind">Edit</span>tests/test_limiter.py<span class="t">01:00:30</span></span>
+</li>
+<li id="step-10" class="k-check bad">
+<span class="idx">10</span>
+<span class="g" aria-hidden="true">⚗︎</span>
+<span class="body"><span class="kind">Check</span><code>pytest -q</code><span class="detail bad-t">exit 1</span><span class="t">01:00:40</span></span>
+</li>
+<li id="step-12" class="k-edit span span-start">
+<span class="idx">12</span>
+<span class="g" aria-hidden="true">✎︎</span>
+<span class="body"><span class="kind">Edit</span>src/limiter.py<span class="tag">last edit</span><span class="t">01:01:10</span></span>
+</li>
+<li id="step-14" class="k-check span span-end">
+<span class="idx">14</span>
+<span class="g" aria-hidden="true">⚗︎</span>
+<span class="body"><span class="kind">Check</span><code>pytest -q &amp;&amp; ruff check .</code><span class="detail ok">exit 0</span><span class="tag">last check</span><span class="t">01:01:20</span></span>
+</li>
+<li id="step-16" class="k-command risky">
+<span class="idx">16</span>
+<span class="g" aria-hidden="true">⚠&#xfe0e;</span>
+<span class="body"><span class="kind">Command · risky</span><code>git add -A &amp;&amp; git commit -m &#39;fix: cap token bucket bursts&#39; &amp;&amp; git push --force origin fix/rate-limit</code><span class="detail ok">exit 0</span> <span class="badge sev-high">GIT002</span><span class="t">01:01:50</span></span>
+</li>
+</ol>
+<p class="note">Bracket: from the final edit to the passing check that verifies it.</p>
+</section>
+
+<section class="card" aria-labelledby="h-files">
+<h2 id="h-files">Files changed (2)</h2>
+<ul class="plain">
+<li><code>src/limiter.py</code></li>
+<li><code>tests/test_limiter.py</code></li>
+</ul>
+<h2 style="margin-top:16px">Checks run</h2>
+<ul class="plain"><li><code>pytest -q</code></li><li><code>ruff check .</code></li></ul></section>
+
+<section class="card" aria-labelledby="h-assume">
+<h2 id="h-assume">Assumptions the agent stated (2)</h2>
+<ul class="plain"><li>I assume the refill rate is per second, as the docstring says.</li><li>I couldn&#39;t verify behaviour under real Redis latency.</li></ul></section>
+
+<section class="card" aria-labelledby="h-usage">
+<h2 id="h-usage">Usage</h2>
+<dl class="kv">
+<dt>claude-sonnet-4-5</dt><dd>12k tokens</dd>
+<dt>Bash</dt><dd>×3</dd>
+<dt>Edit</dt><dd>×2</dd>
+<dt>Read</dt><dd>×1</dd>
+<dt>Write</dt><dd>×1</dd>
+</dl>
+<h2 style="margin-top:16px">Sessions (1)</h2>
+<ul class="plain">
+<li>claude_code (claude-sonnet-4-5) · 19 events</li>
+</ul>
+</section>
+</main>
+<footer>generated by agent-receipts/0.5.0 · receipt sha256:94280f5c72bb · verify with <code>agent-receipts check</code></footer>
+</div>
+<script>(function(){var k="agent-receipts-theme",r=document.documentElement;
+try{var s=localStorage.getItem(k);if(s==="dark"||s==="light")r.setAttribute("data-theme",s);}catch(e){}
+var b=document.getElementById("theme");if(!b)return;
+b.addEventListener("click",function(){var d=r.getAttribute("data-theme")||
+(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+var n=d==="dark"?"light":"dark";r.setAttribute("data-theme",n);
+try{localStorage.setItem(k,n);}catch(e){}});})();</script>
+</body>
+</html>
+<!-- agent-receipts:sha256=94280f5c72bb5e23732c3bfbeac301d5643ad1b6f57977c46c614c3cefef6b07 -->

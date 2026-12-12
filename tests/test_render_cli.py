@@ -42,7 +42,7 @@ def test_render_clean_session_exits_zero(tmp_path: Path) -> None:
 def test_bad_inputs() -> None:
     assert runner.invoke(app, ["render", "nope.jsonl"]).exit_code == 2
     assert (
-        runner.invoke(app, ["render", str(FIX / "claude_code_stale.jsonl"), "-f", "html"]).exit_code
+        runner.invoke(app, ["render", str(FIX / "claude_code_stale.jsonl"), "-f", "xml"]).exit_code
         == 2
     )
 

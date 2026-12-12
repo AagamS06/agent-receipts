@@ -41,3 +41,12 @@ jobs:
           agent-receipts check r.json --comment comment.md
           sed -i 's/"FAILED"/"VERIFIED"/' r.json
           ! agent-receipts check r.json --comment comment.md
+      - name: Smoke test the HTML receipt (offline page, timeline, same hash)
+        run: |
+          agent-receipts render examples/claude-code-session.jsonl -f html -o r.html || test $? -eq 1
+          grep -q "default-src &#39;none&#39;" r.html
+          grep -q 'class="tl"' r.html
+          grep -q "last check" r.html
+          agent-receipts render examples/codex-rollout.jsonl -f json -o r2.json || test $? -eq 1
+          agent-receipts render r2.json -f html -o r2.html || test $? -eq 1
+          agent-receipts check r2.json --comment r2.html

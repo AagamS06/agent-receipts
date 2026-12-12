@@ -31,11 +31,13 @@ from agent_receipts.discovery import (
 from agent_receipts.github import ACTIONS_BOT, CURRENT_REPO, Publisher, PublishError
 from agent_receipts.models import Receipt, Session
 from agent_receipts.policy import Policy, load_policy
-from agent_receipts.receipt import build
+from agent_receipts.receipt import build, merged_events, repo_root
 from agent_receipts.redact import Redactor
 from agent_receipts.render import full_digest, to_json, to_markdown
+from agent_receipts.render.html import to_html
 from agent_receipts.risk import RULES, catalogue_json, catalogue_markdown, fails
 from agent_receipts.schema import schema_text
+from agent_receipts.timeline import Step, build_timeline, key_steps
 
 app = typer.Typer(
     add_completion=False,
@@ -156,8 +158,11 @@ def _make_receipt(
     touching: list[str] | None,
     changed_since: str | None,
     policy: Policy,
-) -> Receipt:
-    """Build (and redact) a receipt from session logs, or load one saved with ``-f json``."""
+) -> tuple[Receipt, list[Step], bool]:
+    """Build (and redact) a receipt from session logs, or load one saved with ``-f json``.
+
+    Also returns the redacted timeline for the HTML receipt and whether it is partial
+    (a saved JSON receipt carries no events, so only the steps it names can be shown)."""
     redactor = Redactor(policy.extra_patterns, policy.max_output_chars)
     given = list(files or [])
     for f in given:
@@ -169,7 +174,8 @@ def _make_receipt(
         if len(given) > 1:
             console.print("[red]error:[/red] pass one receipt .json, or session .jsonl files")
             raise typer.Exit(code=2)
-        return redactor.receipt(_load_receipt_json(receipts[0]))
+        saved = redactor.receipt(_load_receipt_json(receipts[0]))
+        return saved, key_steps(saved), True
     sessions: list[Session] = []
     for f in given:
         try:
@@ -188,7 +194,11 @@ def _make_receipt(
             "Pass a session file, or widen --since."
         )
         raise typer.Exit(code=3)
-    return redactor.receipt(build(sessions, policy, str(repo.resolve()) if not given else None))
+    repo_dir = str(repo.resolve()) if not given else None
+    events = merged_events(sessions, policy)
+    receipt = redactor.receipt(build(sessions, policy, repo_dir, events=events))
+    steps = build_timeline(events, receipt, redactor, repo_root(sessions, repo_dir))
+    return receipt, steps, False
 
 
 def _exit_code(receipt: Receipt, policy: Policy) -> int:
@@ -227,18 +237,27 @@ def render(
     all_sessions: bool = ALL_OPT,
     touching: list[str] = TOUCHING_OPT,
     changed_since: str = CHANGED_OPT,
-    fmt: str = typer.Option("md", "--format", "-f", help="md or json."),
+    fmt: str = typer.Option(
+        "md", "--format", "-f", help="md (PR comment), json (CI artifact) or html (timeline page)."
+    ),
     out: Path = typer.Option(None, "--out", "-o", help="Write to a file instead of stdout."),
     policy_path: Path = POLICY_OPT,
 ) -> None:
     """Build a receipt. Exit 0 = clean, 1 = failed checks or a finding at/above fail_on,
     2 = bad input, 3 = no session found."""
-    if fmt not in {"md", "json"}:
-        console.print("[red]error:[/red] --format must be md or json")
+    if fmt not in {"md", "json", "html"}:
+        console.print("[red]error:[/red] --format must be md, json or html")
         raise typer.Exit(code=2)
     policy = load_policy(policy_path or repo / ".agent-receipts.toml")
-    receipt = _make_receipt(files, repo, since, all_sessions, touching, changed_since, policy)
-    text = to_json(receipt) if fmt == "json" else to_markdown(receipt)
+    receipt, steps, partial = _make_receipt(
+        files, repo, since, all_sessions, touching, changed_since, policy
+    )
+    if fmt == "json":
+        text = to_json(receipt)
+    elif fmt == "html":
+        text = to_html(receipt, steps, partial=partial)
+    else:
+        text = to_markdown(receipt)
     if out:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text + ("\n" if not text.endswith("\n") else ""), encoding="utf-8")
@@ -278,7 +297,7 @@ def publish(
         console.print("[red]error:[/red] --gh-repo must look like OWNER/NAME")
         raise typer.Exit(code=2)
     policy = load_policy(policy_path or repo / ".agent-receipts.toml")
-    receipt = _make_receipt(files, repo, since, all_sessions, touching, changed_since, policy)
+    receipt, _, _ = _make_receipt(files, repo, since, all_sessions, touching, changed_since, policy)
     body = to_markdown(receipt)
     target = gh_repo or os.environ.get("GH_REPO") or "the current repo"
     if dry_run:

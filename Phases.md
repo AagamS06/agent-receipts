@@ -73,13 +73,17 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 **Goal:** first external users.
 
 - [ ] v0.1.0 release on PyPI (`pipx install agent-receipts`)
-- [ ] HTML receipt with timeline (Design.md)
-- [ ] Demo GIF + example receipt in README
+- [x] HTML receipt with timeline (Design.md): `render -f html` (0.5.0)
+- [x] Example receipt in README (screenshot + `examples/receipt.html`, 0.5.0)
+- [ ] Demo GIF in README
 - [ ] Write-up post (what I learned parsing agent logs)
 - [ ] Share in r/ClaudeAI, r/Python, Hacker News "Show HN", LinkedIn
 - [ ] Collect feedback issues; triage into Backlog
 
 **Exit criteria:** 10 repos using the Action or CLI; 3 external issues/PRs; post-launch notes in Memory.md.
+
+### Shipped in v0.5.0 (2026-12-12)
+HTML receipt (`render -f html`): one offline page (CSP `default-src 'none'`, inline CSS, theme toggle) with verdict banner, stat tiles, findings table linked to steps, and a step timeline (reads folded, risky steps flagged, bracket from last edit to last check coloured by verdict, capped at 300 rows keeping the steps that explain the receipt); same tamper-evident footer so `check --comment receipt.html` works; key-steps view from a saved JSON receipt; fixed building twice doubling check names (events are now deep-copied); example page + screenshot in README; CI smoke renders and checks it; 203 tests.
 
 ### Shipped in v0.4.0 (2026-12-07)
 25 built-in rules (new: GIT006 branch/tag deletion, SEC004 TLS checks off, NET003 uploads, PERM003 system changes, DB003 DELETE/UPDATE without WHERE, CI004 git hooks / pre-commit); rules carry `why` + tested examples; `rules -f markdown|json`, `--check`; generated `docs/rules.md` (CI drift check); `docs/verdicts.md`, `docs/troubleshooting.md`; Dependabot (pip, Actions, composite action) + CodeQL (Python, Actions); 189 tests.

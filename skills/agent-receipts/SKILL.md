@@ -1,6 +1,6 @@
 ---
 name: agent-receipts
-description: Turn a Claude Code or Codex CLI session log into a reviewable "receipt" for the code that agent wrote — did tests or lint run after the last edit (VERIFIED / STALE / FAILED / UNVERIFIED), which risky actions happened (rm -rf, force push, .env reads, curl | sh, DROP TABLE, CI edits), what the agent assumed, which files changed, and tools / MCP / tokens used — using the offline agent-receipts CLI. Use it when someone asks "what did the agent actually do?", "did the agent run the tests?", "is this AI-written PR safe to merge?", "make a receipt / summary of my Claude Code or Codex session", or wants a Markdown PR comment or JSON summary of an agent session, or asks to "post the receipt on my PR" / set up the agent-receipts GitHub Action, or asks "was this receipt edited?" / "does the receipt match this commit?". It reads local logs only; the only thing it can send is the redacted receipt, to a PR, when asked.
+description: Turn a Claude Code or Codex CLI session log into a reviewable "receipt" for the code that agent wrote — did tests or lint run after the last edit (VERIFIED / STALE / FAILED / UNVERIFIED), which risky actions happened (rm -rf, force push, .env reads, curl | sh, DROP TABLE, CI edits), what the agent assumed, which files changed, and tools / MCP / tokens used — using the offline agent-receipts CLI. Use it when someone asks "what did the agent actually do?", "did the agent run the tests?", "is this AI-written PR safe to merge?", "make a receipt / summary of my Claude Code or Codex session", or wants a Markdown PR comment, JSON summary or a shareable HTML page with a step-by-step timeline of an agent session, or asks to "post the receipt on my PR" / set up the agent-receipts GitHub Action, or asks "was this receipt edited?" / "does the receipt match this commit?". It reads local logs only; the only thing it can send is the redacted receipt, to a PR, when asked.
 ---
 
 # agent-receipts
@@ -12,8 +12,8 @@ Reads coding-agent session logs (Claude Code `~/.claude/projects/**/*.jsonl`, Co
 Python 3.11+.
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.4.0"
-agent-receipts --version      # agent-receipts 0.4.0
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.5.0"
+agent-receipts --version      # agent-receipts 0.5.0
 ```
 
 ## 2. Inputs
@@ -38,6 +38,7 @@ agent-receipts render path/to/session.jsonl -o receipt.md
 agent-receipts render --all --since 2h -f json -o receipt.json
 agent-receipts render --all --changed-since origin/main -o receipt.md   # all agent work behind this branch
 agent-receipts render receipt.json                   # re-render a saved JSON receipt as Markdown
+agent-receipts render path/to/session.jsonl -f html -o receipt.html   # one-page HTML receipt + timeline
 agent-receipts publish --pr 12 --all --changed-since origin/main --dry-run   # preview the PR comment
 agent-receipts publish --pr 12 --all --changed-since origin/main             # post / update it
 agent-receipts check receipt.json --pr 12           # posted comment matches the file? made at HEAD?
@@ -74,9 +75,11 @@ head     WARN: receipt was made at a604c65; HEAD (10fdf5f) is 2 commits later, a
 
 With `--pr`, `check` trusts the newest receipt comment by `github-actions[bot]` (else the newest one, and it names the author); pass `--author LOGIN` to pin it. `WARN` on head is normal when a PR got human commits after the receipt — say which commits aren't covered.
 
+HTML (`-f html`): one offline page (no network, inline CSS, CSP `default-src 'none'`) with the verdict, findings and a timeline of every step. A coloured bracket joins the last edit and the last check (green = verified, amber = stale, red = failed); risky steps show the rule id. Rendered from a session log it shows all steps (capped at 300 rows; the last edit, last check and risky steps are always kept). Rendered from a saved `.json` it shows only the steps the receipt names, since the JSON holds no events. It carries the same receipt hash, so `check receipt.json --comment receipt.html` works. Point the user to the file; don't paste its HTML into chat.
+
 `publish` keeps one comment per PR: it creates it the first time and edits the same comment afterwards (only a receipt comment by the same account).
 
-GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.4.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
+GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.5.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
 
 JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last_edit_idx, last_check_idx}`, `findings[{rule_id, severity, title, evidence, event_idx}]`, `files_changed`, `assumptions`, `usage{tokens_by_model, total_tokens, tool_counts, mcp_servers, commands_run}`, `sessions`, `repo`, `branch`, `head_sha`. The full JSON Schema (draft 2020-12) is `schema/receipt.v1.json` in the repo, or `agent-receipts schema`.
 
@@ -111,4 +114,4 @@ When a finding looks like a false positive, run `agent-receipts rules` (or read 
 - Log formats are undocumented and can change; corrupt or truncated records never stop a receipt; unrecognised records are counted under "unrecognised records" — mention them if present.
 - Don't post the receipt to a PR or anywhere else unless the user asks; when they do, show the `--dry-run` output first if they haven't seen the receipt.
 - Agent text in the Markdown receipt is neutralised (no @mentions, links, raw HTML or injected Markdown), but the receipt is still public once posted on a public repo.
-- Roadmap (not in v0.4.0): HTML timeline, receipts from CI artifacts, more adapters (Gemini CLI, Aider).
+- Roadmap (not in v0.5.0): receipts from CI artifacts, PyPI package, more adapters (Gemini CLI, Aider).

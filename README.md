@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)
-![Version](https://img.shields.io/badge/version-0.4.0-2B8A3E)
+![Version](https://img.shields.io/badge/version-0.5.0-2B8A3E)
 [![CI](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml/badge.svg)](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml)
 ![Claude skill](https://img.shields.io/badge/Claude-skill-D97757)
 ![Local-first](https://img.shields.io/badge/data-stays%20local-2B8A3E)
@@ -32,14 +32,15 @@ Built from a gap analysis of YC **Fall 2026** and **Summer 2026** companies. The
 
 ## Features
 
-| | v0.4.0 | Later |
+| | v0.5.0 | Later |
 |---|---|---|
 | Claude Code + Codex CLI adapters (rollout files and `codex exec --json`) → one event schema | ✅ | Gemini CLI, Aider, Cursor |
 | Verification verdict: `VERIFIED` / `STALE` / `FAILED` / `UNVERIFIED`, with the reason | ✅ | hunk → step attribution |
 | 25 deterministic risk rules (FS, GIT, SEC, NET, PERM, DB, CI) + `.agent-receipts.toml` overrides and project rules | ✅ (25 since 0.4.0) | org policy packs |
 | [Rule catalogue](docs/rules.md) generated from the rules themselves (why each one matters, a tested example, the pattern); `rules -f markdown / json` | ✅ (0.4.0) | |
 | Secret redaction (key patterns, entropy, home paths, truncation) before any output | ✅ | |
-| Markdown (PR comment) and JSON receipts, `scan` table of recent sessions; `render` also re-renders a saved JSON receipt | ✅ | HTML timeline |
+| Markdown (PR comment) and JSON receipts, `scan` table of recent sessions; `render` also re-renders a saved JSON receipt | ✅ | |
+| **HTML receipt with a step timeline** (`render -f html`): one offline file, verdict bracket from last edit to last check, risky steps flagged, light/dark, phone width, same tamper-evident hash | ✅ (0.5.0) | |
 | Published JSON Schema for receipts (`schema/receipt.v1.json`, `agent-receipts schema`) | ✅ (0.1.1) | |
 | Session matching by repo **or by edited files**: `--touching FILE`, `--changed-since origin/main` | ✅ (0.1.1) | |
 | Stated-assumption extraction, tool / MCP / token summary | ✅ | |
@@ -57,12 +58,13 @@ Python 3.11+ · Typer · Pydantic v2 · Rich · Jinja2 · pytest · ruff · mypy
 ## Getting started
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.4.0"   # or: pipx install ...
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.5.0"   # or: pipx install ...
 
 agent-receipts scan --since 24h                 # recent Claude Code / Codex sessions + verdicts
 agent-receipts render                           # receipt for the latest session in this repo
 agent-receipts render ~/.claude/projects/<dir>/<session>.jsonl -o receipt.md
 agent-receipts render --all --since 2h -f json  # combine every session in the window
+agent-receipts render -f html -o receipt.html   # one-page HTML receipt with a step timeline
 agent-receipts render --all --changed-since origin/main   # every session that edited a file in this PR
 agent-receipts scan --repo . --touching src/app.py        # sessions that edited one file
 agent-receipts publish --pr 12 --all --changed-since origin/main   # post/update the receipt on PR #12 (uses gh)
@@ -94,6 +96,20 @@ Real output for `examples/claude-code-session.jsonl`:
 > [!WARNING]
 > **GIT002 · high** — Force push: `git push --force origin fix/rate-limit` (step 16)
 ```
+
+### HTML receipt with a timeline
+
+`render -f html` writes one self-contained page: the verdict, the stat tiles, findings, and a **timeline of every step** (user prompts, reads, edits, commands, checks, MCP and web calls). A bracket joins the last edit and the last check so the verdict explains itself: green when a passing check covers the final edit, amber when files were edited after the last passing check (STALE), red when the check after the final edit failed. Steps with a finding get a warning glyph and the rule id, and the findings table links to them.
+
+```bash
+agent-receipts render examples/claude-code-session.jsonl -f html -o receipt.html
+agent-receipts render receipt.json -f html -o receipt.html   # from a saved JSON receipt (key steps only)
+agent-receipts check receipt.json --comment receipt.html     # the page carries the same receipt hash
+```
+
+[![HTML receipt for examples/claude-code-session.jsonl](docs/media/receipt-html.png)](examples/receipt.html)
+
+The page is safe to email or keep as a CI artifact: inline CSS plus a tiny theme-toggle script, a `default-src 'none'` Content-Security-Policy, no web fonts or links out, every log string redacted and HTML-escaped. Long sessions are cut to 300 rows, always keeping the last edit, the last check and every risky step ("N steps not shown" marks the holes). The timeline is display only: it is not part of the JSON receipt or its hash. A page made from a saved JSON receipt shows only the steps the receipt names, because the JSON holds no events. Example: [`examples/receipt.html`](examples/receipt.html).
 
 Exit codes (for scripts and CI): `0` clean · `1` checks failed, or a finding at/above `fail_on` (default `high`) · `2` bad input · `3` no session found · `4` (`publish` only) could not post to GitHub.
 
@@ -153,7 +169,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AagamS06/agent-receipts/action@v0.4.0
+      - uses: AagamS06/agent-receipts/action@v0.5.0
         with:
           receipt: .agent-receipts/receipt.json   # default
           require-receipt: "false"                # "true": every PR must carry a receipt
@@ -212,7 +228,8 @@ Optional: copy `.agent-receipts.example.toml` to `.agent-receipts.toml` in your 
 src/agent_receipts/   cli · models · schema · discovery · classify · verify · receipt · redact · policy · github · check
   adapters/           claude_code · codex
   risk/               rule engine + built-in rules
-  render/             Markdown + JSON
+  render/             Markdown + JSON · html (timeline page)
+  timeline.py         redacted step list for the HTML receipt
 tests/                fixtures (synthetic sessions) + unit tests
 docs/                 rules.md (generated catalogue) · verdicts.md · troubleshooting.md
 examples/             sample sessions to try the CLI on
@@ -224,7 +241,7 @@ Full tree in [Architecture.md](Architecture.md#3-folder-and-file-structure).
 
 ## Roadmap
 
-Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), and in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL. Next: Phase 4 Launch (HTML receipt with timeline, demo GIF, PyPI). Checklists and exit criteria in [Phases.md](Phases.md).
+Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL, and in 0.5.0 the HTML receipt with a timeline. Next: the CI-artifact input for the Action, a demo GIF, then PyPI. Checklists and exit criteria in [Phases.md](Phases.md).
 
 ## Docs
 
