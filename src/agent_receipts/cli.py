@@ -20,6 +20,7 @@ from agent_receipts.check import (
     normalise_digest,
     parse_comment,
 )
+from agent_receipts.diffmap import build_map, read_diff
 from agent_receipts.discovery import (
     belongs_to,
     changed_files,
@@ -34,6 +35,7 @@ from agent_receipts.policy import Policy, load_policy
 from agent_receipts.receipt import build, merged_events, repo_root
 from agent_receipts.redact import Redactor
 from agent_receipts.render import full_digest, to_json, to_markdown
+from agent_receipts.render.diffmap import map_json, map_markdown
 from agent_receipts.render.html import to_html
 from agent_receipts.risk import RULES, catalogue_json, catalogue_markdown, fails
 from agent_receipts.schema import schema_text
@@ -316,6 +318,86 @@ def publish(
     code = 0 if no_fail else _exit_code(receipt, policy)
     if code:
         raise typer.Exit(code=code)
+
+
+@app.command("diff-map")
+def diff_map(
+    files: list[Path] = typer.Argument(
+        None, help="Session .jsonl files. Default: every session that edited a changed file."
+    ),
+    base: str = typer.Option(
+        "origin/main", "--base", "-b", help="Compare with this git ref, like a PR (merge base)."
+    ),
+    repo: Path = REPO_OPT,
+    since: str = typer.Option("7d", help="Look back window when no files are given."),
+    fmt: str = typer.Option("md", "--format", "-f", help="md or json."),
+    out: Path = typer.Option(None, "--out", "-o", help="Write to a file instead of stdout."),
+    unmatched: bool = typer.Option(
+        False, "--unmatched", help="Show only hunks (partly) not written by a logged step."
+    ),
+    fail_unmatched: bool = typer.Option(
+        False, "--fail-unmatched", help="Exit 1 if any hunk matches no step."
+    ),
+    policy_path: Path = POLICY_OPT,
+) -> None:
+    """Map each changed hunk to the agent step that wrote it, whether checks passed after it,
+    and the prompt behind it. Exit 0 = ok, 1 = unmatched hunks (with --fail-unmatched),
+    2 = bad input, 3 = nothing changed or no session found."""
+    if fmt not in {"md", "json"}:
+        console.print("[red]error:[/red] --format must be md or json")
+        raise typer.Exit(code=2)
+    if unmatched and fmt == "json":
+        console.print("[red]error:[/red] --unmatched is for md; filter the JSON on `match`")
+        raise typer.Exit(code=2)
+    try:
+        commit, hunks, skipped = read_diff(repo, base)
+    except ValueError as exc:
+        console.print(f"[red]error:[/red] --base {base}: {exc}", markup=True)
+        raise typer.Exit(code=2) from exc
+    if not hunks and not skipped:
+        console.print(f"Nothing changed since {base} in {repo.resolve()}.")
+        raise typer.Exit(code=3)
+    top = Path(repo_root([], str(repo.resolve())) or repo.resolve())
+    sessions: list[Session] = []
+    for f in files or []:
+        if not f.is_file():
+            console.print(f"[red]error:[/red] no such file: {f}")
+            raise typer.Exit(code=2)
+        try:
+            sessions.append(load(f))
+        except ValueError as exc:
+            console.print(f"[red]error:[/red] {exc}")
+            raise typer.Exit(code=2) from exc
+    if not files:
+        changed = sorted({h.path for h in hunks} | set(skipped))
+        sessions = _recent_sessions(since, top, changed)
+        if not sessions:
+            console.print(
+                f"No agent session edited the changed files in the last {since}. "
+                "Pass a session file, or widen --since."
+            )
+            raise typer.Exit(code=3)
+    policy = load_policy(policy_path or repo / ".agent-receipts.toml")
+    result = build_map(
+        commit,
+        hunks,
+        sessions,
+        merged_events(sessions, policy),
+        top,
+        Redactor(policy.extra_patterns, policy.max_output_chars),
+        skipped=skipped,
+        trust_cwd=bool(files),
+    )
+    text = map_json(result) if fmt == "json" else map_markdown(result, unmatched)
+    missing = result.counts["unmatched"]
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        console.print(f"Wrote {out} · {len(result.hunks)} hunks · {missing} unmatched")
+    else:
+        typer.echo(text, nl=False)
+    if fail_unmatched and missing:
+        raise typer.Exit(code=1)
 
 
 def _pick_comment(comments: list[tuple[str, str]], author: str | None) -> tuple[str, str] | None:

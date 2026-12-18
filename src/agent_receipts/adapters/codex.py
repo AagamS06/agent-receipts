@@ -11,9 +11,29 @@ from pathlib import Path
 from typing import Any
 
 from agent_receipts.adapters._safe import RECORD_ERRORS, as_dict, as_int, as_list, as_str
-from agent_receipts.models import Event, Session
+from agent_receipts.models import EditPart, Event, Session
 
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
+
+_PATCH_HEADER = re.compile(r"^\*\*\* (Add|Update|Delete) File: (.+)$")
+_PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+)$")
+
+
+def _patch_parts(patch: str) -> list[EditPart]:
+    """Added and removed lines per file of an ``apply_patch`` body."""
+    parts: list[EditPart] = []
+    for line in patch.split("\n"):
+        if m := _PATCH_HEADER.match(line):
+            parts.append(EditPart(path=m.group(2).strip(), deleted=m.group(1) == "Delete"))
+        elif not parts:
+            continue
+        elif m := _PATCH_MOVE.match(line):
+            parts[-1].path = m.group(1).strip()
+        elif line.startswith("+"):
+            parts[-1].added.append(line[1:])
+        elif line.startswith("-"):
+            parts[-1].removed.append(line[1:])
+    return parts
 
 
 def _ts(value: Any) -> datetime | None:
@@ -91,9 +111,13 @@ class _Builder:
                 if p.get("call_id"):
                     self.calls[str(p["call_id"])] = ev
             elif t == "custom_tool_call" and p.get("name") == "apply_patch":
-                files = PATCH_FILE.findall(str(p.get("input", "")))
+                patch = str(p.get("input", ""))
                 ev = self.add(
-                    ts, kind="file_edit", tool="apply_patch", paths=[f.strip() for f in files]
+                    ts,
+                    kind="file_edit",
+                    tool="apply_patch",
+                    paths=[f.strip() for f in PATCH_FILE.findall(patch)],
+                    edits=_patch_parts(patch),
                 )
                 if p.get("call_id"):
                     self.calls[str(p["call_id"])] = ev
@@ -106,12 +130,16 @@ class _Builder:
                         meta = as_dict(out.get("metadata"))
                         if ev.kind == "command" and isinstance(meta.get("exit_code"), int):
                             ev.exit_code = meta["exit_code"]
+                        if ev.kind == "file_edit" and as_int(meta.get("exit_code")):
+                            ev.failed, ev.edits = True, []
                         ev.output_excerpt = str(out.get("output", ""))
                     else:
                         ev.output_excerpt = str(out)
                         m = re.search(r"[Ee]xit code: (-?\d+)", str(out))
                         if ev.kind == "command" and m:
                             ev.exit_code = int(m.group(1))
+                        elif ev.kind == "file_edit" and m and m.group(1) != "0":
+                            ev.failed, ev.edits = True, []
             elif t == "web_search_call":
                 self.add(ts, kind="web", tool="web_search")
             elif t == "reasoning":

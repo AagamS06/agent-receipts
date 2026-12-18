@@ -37,9 +37,10 @@ flowchart TD
 | Analyse | `usage.py` | Sums tokens per model, counts tool calls, lists MCP servers/tools. |
 | Output | `redact.py` | Regex + Shannon-entropy secret detection, output truncation (default 400 chars), `$HOME` → `~`. Runs on the Receipt *before* any renderer. |
 | Output | `render/` | `markdown.py` (Jinja2 template), `json_out.py`, `terminal.py` (Rich). |
-| Interface | `cli.py` | Typer app: `scan`, `render`, `publish`, `schema`, `rules`. |
+| Interface | `cli.py` | Typer app: `scan`, `render`, `publish`, `check`, `diff-map`, `schema`, `rules`. |
 | Output | `github.py` | `publish`: finds this account's receipt comment on the PR and updates it, or creates one, via `gh api` (no extra deps). |
 | Output | `check.py` | `check`: re-hashes a JSON receipt and compares it with the hidden sha256 line in a posted comment (file, digest, or fetched with `gh`), and compares the receipt's head commit with HEAD (current / behind / diverged). |
+| Analyse | `diffmap.py`, `render/diffmap.py` | `diff-map`: parses `git diff -U0` (merge base → working tree), matches each hunk's lines to the newest edit step that added or removed them in that file (`Event.edits`), then asks `verify.py` whether checks passed after that step. Display data only, outside the receipt schema and hash. |
 | CI | `action/action.yml` | Composite GitHub Action: install the pinned package, re-render a committed JSON receipt, post/update the sticky comment via `agent-receipts publish`. |
 
 ## 3. Folder and file structure
@@ -61,6 +62,7 @@ agent-receipts/
 │   ├── usage.py
 │   ├── redact.py
 │   ├── check.py
+│   ├── diffmap.py                 # git hunk → agent step
 │   ├── policy.py                  # load .agent-receipts.toml
 │   ├── adapters/
 │   │   ├── __init__.py            # registry + auto-detect
@@ -120,6 +122,8 @@ class Event(BaseModel):
     output_excerpt: str | None = None
     tokens: dict[str, int] = {}   # input/output/cached/reasoning
     labels: set[str] = set()      # filled by classifier
+    edits: list[EditPart] = []    # per file: lines added / removed (diff-map only, never in a receipt)
+    failed: bool = False          # the edit tool reported an error
 
 class Finding(BaseModel):
     rule_id: str                  # e.g. "FS001"
@@ -166,6 +170,7 @@ class Receipt(BaseModel):
 agent-receipts scan    [--since 24h] [--harness all|claude_code|codex] [--repo .]
 agent-receipts render  [--format md|json] [--out FILE] [--base main]
 agent-receipts ls      [--since 7d]
+agent-receipts diff-map [SESSION…] [--base origin/main] [-f md|json] [--unmatched] [--fail-unmatched]
 agent-receipts rules   [-f table|markdown|json] [-o FILE] [--check docs/rules.md]
 ```
 Exit codes: `0` ok, `1` high/critical findings (when `--fail-on high`), `2` usage error, `3` no matching session.

@@ -82,6 +82,9 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 
 **Exit criteria:** 10 repos using the Action or CLI; 3 external issues/PRs; post-launch notes in Memory.md.
 
+### Shipped in v0.6.0 (2026-12-18)
+`diff-map`: every hunk of the diff (merge base → working tree) mapped to the agent step that wrote it, the prompt it answered and whether checks passed after that step; unmatched hunks get a lead when a logged command could explain them; `--unmatched`, `--fail-unmatched`, Markdown + JSON; adapters now record the lines each edit changed (Claude Code `Edit`/`MultiEdit`/`Write`/`structuredPatch`, Codex `apply_patch`) and whether the edit failed; runnable demo `examples/diff-map/`; 240 tests.
+
 ### Shipped in v0.5.0 (2026-12-12)
 HTML receipt (`render -f html`): one offline page (CSP `default-src 'none'`, inline CSS, theme toggle) with verdict banner, stat tiles, findings table linked to steps, and a step timeline (reads folded, risky steps flagged, bracket from last edit to last check coloured by verdict, capped at 300 rows keeping the steps that explain the receipt); same tamper-evident footer so `check --comment receipt.html` works; key-steps view from a saved JSON receipt; fixed building twice doubling check names (events are now deep-copied); example page + screenshot in README; CI smoke renders and checks it; 203 tests.
 
@@ -102,8 +105,9 @@ Claude skill (`skills/agent-receipts/SKILL.md`) and release zip; `rules` command
 
 ## Backlog (post-launch)
 
-- [ ] Adapters: Gemini CLI, Aider, Cursor/Windsurf exports (plugin entry points)
-- [ ] `diff-map`: hunk → agent step attribution
+- [ ] (needs Aagam's OK: adds a `harness` value to the receipt schema) Adapters: Gemini CLI, Aider, Cursor/Windsurf exports (plugin entry points)
+- [x] `diff-map`: hunk → agent step attribution (0.6.0)
+- [ ] Diff map summary in the HTML receipt and the PR comment
 - [ ] Opt-in LLM summary (bring-your-own key, off by default)
 - [ ] VS Code extension showing receipt for current branch
 - [ ] Org-level policy packs

@@ -1,6 +1,6 @@
 ---
 name: agent-receipts
-description: Turn a Claude Code or Codex CLI session log into a reviewable "receipt" for the code that agent wrote — did tests or lint run after the last edit (VERIFIED / STALE / FAILED / UNVERIFIED), which risky actions happened (rm -rf, force push, .env reads, curl | sh, DROP TABLE, CI edits), what the agent assumed, which files changed, and tools / MCP / tokens used — using the offline agent-receipts CLI. Use it when someone asks "what did the agent actually do?", "did the agent run the tests?", "is this AI-written PR safe to merge?", "make a receipt / summary of my Claude Code or Codex session", or wants a Markdown PR comment, JSON summary or a shareable HTML page with a step-by-step timeline of an agent session, or asks to "post the receipt on my PR" / set up the agent-receipts GitHub Action, or asks "was this receipt edited?" / "does the receipt match this commit?". It reads local logs only; the only thing it can send is the redacted receipt, to a PR, when asked.
+description: Turn a Claude Code or Codex CLI session log into a reviewable "receipt" for the code that agent wrote — did tests or lint run after the last edit (VERIFIED / STALE / FAILED / UNVERIFIED), which risky actions happened (rm -rf, force push, .env reads, curl | sh, DROP TABLE, CI edits), what the agent assumed, which files changed, and tools / MCP / tokens used — using the offline agent-receipts CLI. Use it when someone asks "what did the agent actually do?", "did the agent run the tests?", "is this AI-written PR safe to merge?", "make a receipt / summary of my Claude Code or Codex session", or wants a Markdown PR comment, JSON summary or a shareable HTML page with a step-by-step timeline of an agent session, or asks to "post the receipt on my PR" / set up the agent-receipts GitHub Action, or asks "which agent step wrote this line / hunk?", "which parts of this diff did the agent not write?" or "was this hunk tested after it was written?", or asks "was this receipt edited?" / "does the receipt match this commit?". It reads local logs only; the only thing it can send is the redacted receipt, to a PR, when asked.
 ---
 
 # agent-receipts
@@ -12,8 +12,8 @@ Reads coding-agent session logs (Claude Code `~/.claude/projects/**/*.jsonl`, Co
 Python 3.11+.
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.5.0"
-agent-receipts --version      # agent-receipts 0.5.0
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.6.0"
+agent-receipts --version      # agent-receipts 0.6.0
 ```
 
 ## 2. Inputs
@@ -25,9 +25,10 @@ agent-receipts --version      # agent-receipts 0.5.0
 - **A saved receipt**: one `.json` written with `render -f json` (for `render`, `publish` or `check`).
 - **Something to check against** (for `check`): a posted comment saved as a file (`--comment`), a digest from a footer (`--digest sha256:…`), or `--pr N` to fetch the comment with `gh`.
 - **A PR number** (for `publish`): `--pr N`; the repo comes from `gh` in the current folder, or `--gh-repo OWNER/NAME`. Needs the GitHub CLI logged in (`gh auth login`).
+- **A git ref to compare with** (for `diff-map`): `--base origin/main` (default); the merge base with HEAD is used, plus uncommitted and untracked files.
 - **Policy (optional)**: `.agent-receipts.toml` in the repo root (copy `.agent-receipts.example.toml`): extra test/lint commands, `fail_on`, severity overrides, project rules (`path_glob` or `command_regex`), redaction patterns.
 
-Example sessions in the repo: `examples/claude-code-session.jsonl`, `examples/codex-rollout.jsonl`.
+Example sessions in the repo: `examples/claude-code-session.jsonl`, `examples/codex-rollout.jsonl`. Runnable `diff-map` demo: `sh examples/diff-map/try-it.sh`.
 
 ## 3. Run
 
@@ -43,6 +44,9 @@ agent-receipts publish --pr 12 --all --changed-since origin/main --dry-run   # p
 agent-receipts publish --pr 12 --all --changed-since origin/main             # post / update it
 agent-receipts check receipt.json --pr 12           # posted comment matches the file? made at HEAD?
 agent-receipts check receipt.json --digest sha256:3f9c2a1b7d4e --strict
+agent-receipts diff-map --base origin/main          # each changed hunk -> agent step, prompt, tested after?
+agent-receipts diff-map --base origin/main --unmatched   # only hunks the log does not (fully) explain
+agent-receipts diff-map path/to/session.jsonl --base main -f json
 agent-receipts schema [-o receipt.v1.json]           # JSON Schema of the -f json output
 agent-receipts rules                                 # list the 25 built-in rules with why each matters
 agent-receipts rules -f json                         # same, as data (id, severity, title, why, patterns, example)
@@ -77,9 +81,21 @@ With `--pr`, `check` trusts the newest receipt comment by `github-actions[bot]` 
 
 HTML (`-f html`): one offline page (no network, inline CSS, CSP `default-src 'none'`) with the verdict, findings and a timeline of every step. A coloured bracket joins the last edit and the last check (green = verified, amber = stale, red = failed); risky steps show the rule id. Rendered from a session log it shows all steps (capped at 300 rows; the last edit, last check and risky steps are always kept). Rendered from a saved `.json` it shows only the steps the receipt names, since the JSON holds no events. It carries the same receipt hash, so `check receipt.json --comment receipt.html` works. Point the user to the file; don't paste its HTML into chat.
 
+`diff-map` walks the git diff hunk by hunk. Columns: changed lines, the step that wrote them, whether tests/lint passed after that step, and the prompt it was answering. Real output (one row; from `examples/diff-map`):
+
+```markdown
+**`limiter.py`**
+
+| Lines | +/− | Written by | Tested after | Why |
+|---|---|---|---|---|
+| 11 | +1 −1 | step 1 | ✔ step 6 | The rate limiter lets bursts through. Cap it and add a test. (step 0) |
+```
+
+`match` in `-f json`: `full` (every telling line was written by logged steps), `partial`, `file_only` (a step edited the file, lines not logged: `codex exec --json`, notebooks), `unmatched` (no step wrote it). Without files it uses every session from the last 7 days that edited a changed file. Exit codes: `0` ok · `1` unmatched hunks with `--fail-unmatched` · `2` bad input or unknown ref · `3` nothing changed, or no session found.
+
 `publish` keeps one comment per PR: it creates it the first time and edits the same comment afterwards (only a receipt comment by the same account).
 
-GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.5.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
+GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.6.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
 
 JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last_edit_idx, last_check_idx}`, `findings[{rule_id, severity, title, evidence, event_idx}]`, `files_changed`, `assumptions`, `usage{tokens_by_model, total_tokens, tool_counts, mcp_servers, commands_run}`, `sessions`, `repo`, `branch`, `head_sha`. The full JSON Schema (draft 2020-12) is `schema/receipt.v1.json` in the repo, or `agent-receipts schema`.
 
@@ -104,6 +120,8 @@ JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last
 
 When a finding looks like a false positive, run `agent-receipts rules` (or read `docs/rules.md` in the repo) for why the rule exists; the user can turn it off or re-grade it with `[risk.overrides] RULEID = "off"` (or a severity) in `.agent-receipts.toml`. Verdict edge cases are explained in `docs/verdicts.md`, common errors in `docs/troubleshooting.md`.
 
+For a diff map, lead with hunks that are unmatched or have "no check after it" / ✖. Unmatched means a person, a shell command, a formatter or a session that was not included: say that, never that someone hid something. A "maybe step N ran …" hint is a lead, not proof.
+
 `step N` = position in the merged event timeline. Lead with the verdict and the high/critical findings; quote the evidence, and say plainly when a check's exit code wasn't recorded.
 
 ## 5. Boundaries
@@ -114,4 +132,4 @@ When a finding looks like a false positive, run `agent-receipts rules` (or read 
 - Log formats are undocumented and can change; corrupt or truncated records never stop a receipt; unrecognised records are counted under "unrecognised records" — mention them if present.
 - Don't post the receipt to a PR or anywhere else unless the user asks; when they do, show the `--dry-run` output first if they haven't seen the receipt.
 - Agent text in the Markdown receipt is neutralised (no @mentions, links, raw HTML or injected Markdown), but the receipt is still public once posted on a public repo.
-- Roadmap (not in v0.5.0): receipts from CI artifacts, PyPI package, more adapters (Gemini CLI, Aider).
+- Roadmap (not in v0.6.0): the diff map inside the PR comment, receipts from CI artifacts, PyPI package, more adapters (Gemini CLI, Aider).

@@ -1,0 +1,15 @@
+"""A tiny token bucket (fictional example code)."""
+
+
+class TokenBucket:
+    def __init__(self, rate: float, capacity: float) -> None:
+        self.rate = rate
+        self.capacity = capacity
+        self.tokens = capacity
+
+    def refill(self, seconds: float) -> None:
+        self.tokens += self.rate * seconds
+
+    def take(self) -> bool:
+        self.tokens -= 1
+        return True

@@ -26,6 +26,22 @@ Status = Literal["VERIFIED", "STALE", "FAILED", "UNVERIFIED"]
 SEVERITY_ORDER: dict[str, int] = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
+class EditPart(BaseModel):
+    """What one edit step did to one file, as far as the session log records it.
+
+    Display/attribution data only: it is never part of a :class:`Receipt`.
+    """
+
+    path: str
+    added: list[str] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+    #: Line fragments: the log has the replaced *text*, so an end line may be incomplete.
+    partial: bool = False
+    #: The step wrote the whole file (no record of which lines were new).
+    whole_file: bool = False
+    deleted: bool = False
+
+
 class Event(BaseModel):
     idx: int
     ts: datetime | None = None
@@ -41,6 +57,8 @@ class Event(BaseModel):
     model: str | None = None
     labels: set[str] = Field(default_factory=set)
     check_commands: list[str] = Field(default_factory=list)
+    edits: list[EditPart] = Field(default_factory=list)
+    failed: bool = False  # file edits: the tool reported an error, so nothing was written
 
 
 class Session(BaseModel):

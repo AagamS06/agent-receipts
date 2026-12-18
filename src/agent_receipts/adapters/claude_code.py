@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
-from agent_receipts.adapters._safe import RECORD_ERRORS, as_int, as_str
-from agent_receipts.models import Event, Session
+from agent_receipts.adapters._safe import RECORD_ERRORS, as_dict, as_int, as_list, as_str
+from agent_receipts.models import EditPart, Event, Session
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob", "LS", "NotebookRead"}
@@ -41,6 +42,46 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _changed_lines(old: str, new: str) -> tuple[list[str], list[str]]:
+    """(added, removed) lines between two snippets; unchanged context lines are dropped."""
+    a, b = old.split("\n"), new.split("\n")
+    added: list[str] = []
+    removed: list[str] = []
+    for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op != "equal":
+            removed += a[i1:i2]
+            added += b[j1:j2]
+    return added, removed
+
+
+def _edit_parts(name: str, inp: dict[str, Any], path: str) -> list[EditPart]:
+    """What the tool call asked to change (replaced by the result's real patch if logged)."""
+    if name == "Write":
+        content = inp.get("content")
+        if not isinstance(content, str):
+            return []
+        return [EditPart(path=path, added=content.split("\n"), whole_file=True)]
+    parts: list[EditPart] = []
+    for e in as_list(inp.get("edits")) if name == "MultiEdit" else [inp]:
+        old, new = as_dict(e).get("old_string"), as_dict(e).get("new_string")
+        if isinstance(old, str) and isinstance(new, str):
+            added, removed = _changed_lines(old, new)
+            parts.append(EditPart(path=path, added=added, removed=removed, partial=True))
+    return parts
+
+
+def _patched(result: dict[str, Any], path: str) -> list[EditPart]:
+    """Whole added/removed lines from ``toolUseResult.structuredPatch``, when present."""
+    part = EditPart(path=path)
+    for hunk in as_list(result.get("structuredPatch")):
+        for line in as_list(as_dict(hunk).get("lines")):
+            if isinstance(line, str) and line[:1] == "+":
+                part.added.append(line[1:])
+            elif isinstance(line, str) and line[:1] == "-":
+                part.removed.append(line[1:])
+    return [part] if part.added or part.removed else []
+
+
 def _tool_event(block: dict[str, Any], base: dict[str, Any]) -> Event:
     name = str(block.get("name", "?"))
     inp = _dict(block.get("input"))
@@ -48,7 +89,13 @@ def _tool_event(block: dict[str, Any], base: dict[str, Any]) -> Event:
         return Event(**base, kind="command", tool=name, command=str(inp.get("command", "")))
     if name in EDIT_TOOLS:
         path = inp.get("file_path") or inp.get("notebook_path") or inp.get("path")
-        return Event(**base, kind="file_edit", tool=name, paths=[str(path)] if path else [])
+        return Event(
+            **base,
+            kind="file_edit",
+            tool=name,
+            paths=[str(path)] if path else [],
+            edits=_edit_parts(name, inp, str(path)) if path else [],
+        )
     if name in READ_TOOLS:
         path = inp.get("file_path") or inp.get("path")
         return Event(**base, kind="file_read", tool=name, paths=[str(path)] if path else [])
@@ -160,6 +207,11 @@ def _record(session: Session, pending: dict[str, Event], rec: dict[str, Any]) ->
                 if not out and result:
                     out = str(result.get("stdout", "")) + str(result.get("stderr", ""))
                 ev.output_excerpt = out or None
+                if ev.kind == "file_edit":
+                    if block.get("is_error"):
+                        ev.failed, ev.edits = True, []
+                    elif ev.paths:
+                        ev.edits = _patched(result, ev.paths[0]) or ev.edits
                 if ev.kind == "command":
                     code = result.get("exitCode", result.get("exit_code"))
                     if isinstance(code, int) and not isinstance(code, bool):

@@ -30,6 +30,14 @@ See [How verdicts work](verdicts.md). The usual causes:
 - **STALE**: the agent edited a file after its last test run (often a README or a "small fix"). Re-run the checks, or set `stale_is_failure = true` if you want CI to fail on it.
 - **FAILED although the last run passed**: a *different* command passed. A failure is only cleared by a later passing run of the same command.
 
+## `diff-map` shows "no step matches" for code the agent wrote
+
+- **It was written by a command**, not an edit tool: `sed -i`, `cat > file`, an inline Python script. The log has the command but not the resulting lines; the *Why* column names a likely one ("maybe step N ran …").
+- **A formatter rewrote it** after the edit (line breaks moved). Re-indented lines still match, re-wrapped ones don't.
+- **Another session wrote it.** The default is sessions from the last 7 days that edited a changed file; widen with `--since 30d` or pass the `.jsonl` files.
+- **The log comes from another checkout or machine.** Pass the file explicitly: paths inside the session's own folder are then matched to this repo.
+- **The base is wrong.** `--base` defaults to `origin/main`; fetch it first, or pass your base branch.
+
 ## A finding is wrong (false positive)
 
 Every finding names a rule; look it up in the [rule catalogue](rules.md). To silence or re-grade it for your project:

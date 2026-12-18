@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)
-![Version](https://img.shields.io/badge/version-0.5.0-2B8A3E)
+![Version](https://img.shields.io/badge/version-0.6.0-2B8A3E)
 [![CI](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml/badge.svg)](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml)
 ![Claude skill](https://img.shields.io/badge/Claude-skill-D97757)
 ![Local-first](https://img.shields.io/badge/data-stays%20local-2B8A3E)
@@ -32,10 +32,11 @@ Built from a gap analysis of YC **Fall 2026** and **Summer 2026** companies. The
 
 ## Features
 
-| | v0.5.0 | Later |
+| | v0.6.0 | Later |
 |---|---|---|
 | Claude Code + Codex CLI adapters (rollout files and `codex exec --json`) → one event schema | ✅ | Gemini CLI, Aider, Cursor |
-| Verification verdict: `VERIFIED` / `STALE` / `FAILED` / `UNVERIFIED`, with the reason | ✅ | hunk → step attribution |
+| Verification verdict: `VERIFIED` / `STALE` / `FAILED` / `UNVERIFIED`, with the reason | ✅ | |
+| **Diff map** (`diff-map`): which agent step wrote each changed hunk, the prompt behind it, whether checks passed after it, and which hunks no step wrote | ✅ (0.6.0) | shown in the PR comment |
 | 25 deterministic risk rules (FS, GIT, SEC, NET, PERM, DB, CI) + `.agent-receipts.toml` overrides and project rules | ✅ (25 since 0.4.0) | org policy packs |
 | [Rule catalogue](docs/rules.md) generated from the rules themselves (why each one matters, a tested example, the pattern); `rules -f markdown / json` | ✅ (0.4.0) | |
 | Secret redaction (key patterns, entropy, home paths, truncation) before any output | ✅ | |
@@ -58,13 +59,14 @@ Python 3.11+ · Typer · Pydantic v2 · Rich · Jinja2 · pytest · ruff · mypy
 ## Getting started
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.5.0"   # or: pipx install ...
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.6.0"   # or: pipx install ...
 
 agent-receipts scan --since 24h                 # recent Claude Code / Codex sessions + verdicts
 agent-receipts render                           # receipt for the latest session in this repo
 agent-receipts render ~/.claude/projects/<dir>/<session>.jsonl -o receipt.md
 agent-receipts render --all --since 2h -f json  # combine every session in the window
 agent-receipts render -f html -o receipt.html   # one-page HTML receipt with a step timeline
+agent-receipts diff-map --base origin/main      # which agent step wrote each changed hunk, and was it tested after?
 agent-receipts render --all --changed-since origin/main   # every session that edited a file in this PR
 agent-receipts scan --repo . --touching src/app.py        # sessions that edited one file
 agent-receipts publish --pr 12 --all --changed-since origin/main   # post/update the receipt on PR #12 (uses gh)
@@ -80,6 +82,7 @@ git clone https://github.com/AagamS06/agent-receipts.git && cd agent-receipts
 pip install -e ".[dev]"
 agent-receipts render examples/claude-code-session.jsonl
 agent-receipts render examples/codex-rollout.jsonl
+sh examples/diff-map/try-it.sh                  # diff map on a throwaway demo repo
 pytest
 ```
 
@@ -110,6 +113,53 @@ agent-receipts check receipt.json --comment receipt.html     # the page carries 
 [![HTML receipt for examples/claude-code-session.jsonl](docs/media/receipt-html.png)](examples/receipt.html)
 
 The page is safe to email or keep as a CI artifact: inline CSS plus a tiny theme-toggle script, a `default-src 'none'` Content-Security-Policy, no web fonts or links out, every log string redacted and HTML-escaped. Long sessions are cut to 300 rows, always keeping the last edit, the last check and every risky step ("N steps not shown" marks the holes). The timeline is display only: it is not part of the JSON receipt or its hash. A page made from a saved JSON receipt shows only the steps the receipt names, because the JSON holds no events. Example: [`examples/receipt.html`](examples/receipt.html).
+
+### Who wrote this hunk? `diff-map`
+
+A receipt says whether the *session* was tested. `diff-map` goes hunk by hunk through the diff you are reviewing: which agent step wrote it, which prompt it was answering, whether tests or lint passed **after that step**, and which hunks no logged step wrote.
+
+```bash
+agent-receipts diff-map --base origin/main                  # every session that edited a changed file (last 7 days)
+agent-receipts diff-map session.jsonl --base main -f json   # one session, as data
+agent-receipts diff-map --base origin/main --unmatched      # only what the log does not explain
+```
+
+Real output of `sh examples/diff-map/try-it.sh` (fictional repo, two of its five files left out here):
+
+```markdown
+### Diff map: 4 of 6 hunks written by a logged agent step
+
+4 matched · 0 partly matched · 0 file only · 2 unmatched · 1 session · base 8376be3
+
+**`deploy.py`**
+
+| Lines | +/− | Written by | Tested after | Why |
+|---|---|---|---|---|
+| 2 | +1 −1 | **no step matches** | – | – |
+
+**`limiter.py`**
+
+| Lines | +/− | Written by | Tested after | Why |
+|---|---|---|---|---|
+| 11 | +1 −1 | step 1 | ✔ step 6 | The rate limiter lets bursts through. Cap it and add a test. (step 0) |
+| 14–15 | +2 −0 | step 4 | ✔ step 6 | The rate limiter lets bursts through. Cap it and add a test. (step 0) |
+
+**`settings.py`**
+
+| Lines | +/− | Written by | Tested after | Why |
+|---|---|---|---|---|
+| 2 | +1 −1 | **no step matches** | – | maybe step 5 ran `sed -i 's/BURST = 500/BURST = 100/' settings.py` |
+```
+
+How to read it: a person changed `deploy.py`, so no step matches. `settings.py` was changed with `sed`, which the log records only as a command, so it is unmatched with a lead to follow.
+
+- **How it matches:** changed lines are compared with the lines the log says each edit step added or removed in the same file; the newest step that wrote a line gets it. Indentation is ignored, blank and bracket-only lines don't count. No LLM, no guessing.
+- **Unmatched is not an accusation.** It means a person, a shell command, a formatter, or a session you didn't include. "maybe step N" names a command that could explain it.
+- **File only:** the log says the step edited the file but not which lines (`codex exec --json`, notebooks).
+- **The base** is the merge base of `--base` and HEAD, like a pull request; uncommitted and untracked files are included. Binary files and untracked files over 1 MB are listed, not compared.
+- It prints paths, line numbers and redacted prompts and commands, never file content. It is separate from the receipt: not in the JSON receipt or its hash.
+
+`--fail-unmatched` exits 1 when a hunk matches no step; `2` is bad input, `3` nothing changed or no session found.
 
 Exit codes (for scripts and CI): `0` clean · `1` checks failed, or a finding at/above `fail_on` (default `high`) · `2` bad input · `3` no session found · `4` (`publish` only) could not post to GitHub.
 
@@ -169,7 +219,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AagamS06/agent-receipts/action@v0.5.0
+      - uses: AagamS06/agent-receipts/action@v0.6.0
         with:
           receipt: .agent-receipts/receipt.json   # default
           require-receipt: "false"                # "true": every PR must carry a receipt
@@ -231,14 +281,14 @@ Optional: copy `.agent-receipts.example.toml` to `.agent-receipts.toml` in your 
 ## Project structure
 
 ```
-src/agent_receipts/   cli · models · schema · discovery · classify · verify · receipt · redact · policy · github · check
+src/agent_receipts/   cli · models · schema · discovery · classify · verify · receipt · redact · policy · github · check · diffmap
   adapters/           claude_code · codex
   risk/               rule engine + built-in rules
-  render/             Markdown + JSON · html (timeline page)
+  render/             Markdown + JSON · html (timeline page) · diffmap
   timeline.py         redacted step list for the HTML receipt
 tests/                fixtures (synthetic sessions) + unit tests
 docs/                 rules.md (generated catalogue) · verdicts.md · troubleshooting.md
-examples/             sample sessions to try the CLI on
+examples/             sample sessions to try the CLI on · diff-map/ (runnable demo)
 schema/               receipt.v1.json (generated JSON Schema)
 action/action.yml     composite GitHub Action (sticky PR comment)
 skills/agent-receipts/SKILL.md
@@ -247,7 +297,7 @@ Full tree in [Architecture.md](Architecture.md#3-folder-and-file-structure).
 
 ## Roadmap
 
-Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL, and in 0.5.0 the HTML receipt with a timeline. Next: the CI-artifact input for the Action, a demo GIF, then PyPI. Checklists and exit criteria in [Phases.md](Phases.md).
+Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL, in 0.5.0 the HTML receipt with a timeline, and in 0.6.0 `diff-map`. Next: a demo GIF, the CI-artifact input for the Action, then PyPI. Checklists and exit criteria in [Phases.md](Phases.md).
 
 ## Docs
 
