@@ -107,7 +107,7 @@ Claude skill (`skills/agent-receipts/SKILL.md`) and release zip; `rules` command
 
 - [ ] (needs Aagam's OK: adds a `harness` value to the receipt schema) Adapters: Gemini CLI, Aider, Cursor/Windsurf exports (plugin entry points)
 - [x] `diff-map`: hunk → agent step attribution (0.6.0)
-- [ ] Diff map summary in the HTML receipt and the PR comment
+- [x] Diff map summary in the HTML receipt and the PR comment (`--diff-base`, 0.7.0)
 - [ ] Opt-in LLM summary (bring-your-own key, off by default)
 - [ ] VS Code extension showing receipt for current branch
 - [ ] Org-level policy packs

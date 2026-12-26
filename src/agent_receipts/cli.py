@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import typer
@@ -20,7 +21,7 @@ from agent_receipts.check import (
     normalise_digest,
     parse_comment,
 )
-from agent_receipts.diffmap import build_map, read_diff
+from agent_receipts.diffmap import DiffMap, build_map, read_diff
 from agent_receipts.discovery import (
     belongs_to,
     changed_files,
@@ -30,12 +31,12 @@ from agent_receipts.discovery import (
     touches,
 )
 from agent_receipts.github import ACTIONS_BOT, CURRENT_REPO, Publisher, PublishError
-from agent_receipts.models import Receipt, Session
+from agent_receipts.models import Event, Receipt, Session
 from agent_receipts.policy import Policy, load_policy
 from agent_receipts.receipt import build, merged_events, repo_root
 from agent_receipts.redact import Redactor
 from agent_receipts.render import full_digest, to_json, to_markdown
-from agent_receipts.render.diffmap import map_json, map_markdown
+from agent_receipts.render.diffmap import map_json, map_markdown, summary_markdown
 from agent_receipts.render.html import to_html
 from agent_receipts.risk import RULES, catalogue_json, catalogue_markdown, fails
 from agent_receipts.schema import schema_text
@@ -152,6 +153,43 @@ def _load_receipt_json(path: Path) -> Receipt:
         raise typer.Exit(code=2) from exc
 
 
+@dataclass
+class Made:
+    receipt: Receipt
+    steps: list[Step]
+    partial: bool
+    sessions: list[Session]
+    events: list[Event]
+    from_files: bool  # sessions were passed on the command line (trust their cwd)
+
+
+def _diff_for(base: str | None, made: Made, repo: Path, policy: Policy) -> DiffMap | None:
+    """The diff map behind ``--diff-base``, built from the same sessions as the receipt."""
+    if base is None:
+        return None
+    if not made.sessions:
+        console.print(
+            "[red]error:[/red] --diff-base needs session logs; a saved JSON receipt has no edits"
+        )
+        raise typer.Exit(code=2)
+    try:
+        commit, hunks, skipped = read_diff(repo, base)
+    except ValueError as exc:
+        console.print(f"[red]error:[/red] --diff-base {base}: {exc}", markup=False)
+        raise typer.Exit(code=2) from exc
+    top = Path(repo_root([], str(repo.resolve())) or repo.resolve())
+    return build_map(
+        commit,
+        hunks,
+        made.sessions,
+        made.events,
+        top,
+        Redactor(policy.extra_patterns, policy.max_output_chars),
+        skipped=skipped,
+        trust_cwd=made.from_files,
+    )
+
+
 def _make_receipt(
     files: list[Path] | None,
     repo: Path,
@@ -160,11 +198,12 @@ def _make_receipt(
     touching: list[str] | None,
     changed_since: str | None,
     policy: Policy,
-) -> tuple[Receipt, list[Step], bool]:
+) -> Made:
     """Build (and redact) a receipt from session logs, or load one saved with ``-f json``.
 
     Also returns the redacted timeline for the HTML receipt and whether it is partial
-    (a saved JSON receipt carries no events, so only the steps it names can be shown)."""
+    (a saved JSON receipt carries no events, so only the steps it names can be shown),
+    plus the sessions and merged events (empty for a saved receipt) for ``--diff-base``."""
     redactor = Redactor(policy.extra_patterns, policy.max_output_chars)
     given = list(files or [])
     for f in given:
@@ -177,7 +216,7 @@ def _make_receipt(
             console.print("[red]error:[/red] pass one receipt .json, or session .jsonl files")
             raise typer.Exit(code=2)
         saved = redactor.receipt(_load_receipt_json(receipts[0]))
-        return saved, key_steps(saved), True
+        return Made(saved, key_steps(saved), True, [], [], False)
     sessions: list[Session] = []
     for f in given:
         try:
@@ -200,7 +239,7 @@ def _make_receipt(
     events = merged_events(sessions, policy)
     receipt = redactor.receipt(build(sessions, policy, repo_dir, events=events))
     steps = build_timeline(events, receipt, redactor, repo_root(sessions, repo_dir))
-    return receipt, steps, False
+    return Made(receipt, steps, False, sessions, events, bool(given))
 
 
 def _exit_code(receipt: Receipt, policy: Policy) -> int:
@@ -226,6 +265,12 @@ CHANGED_OPT = typer.Option(
     "--changed-since",
     help="Only sessions that edited a file changed since this git ref (e.g. origin/main).",
 )
+DIFF_BASE_OPT = typer.Option(
+    None,
+    "--diff-base",
+    help="Add a diff-map summary vs this git ref (e.g. origin/main): which changed hunks a "
+    "logged, tested step wrote. Display only; the JSON receipt and its hash don't change.",
+)
 POLICY_OPT = typer.Option(
     None, "--policy", help="Policy file (default: <repo>/.agent-receipts.toml)."
 )
@@ -243,6 +288,7 @@ def render(
         "md", "--format", "-f", help="md (PR comment), json (CI artifact) or html (timeline page)."
     ),
     out: Path = typer.Option(None, "--out", "-o", help="Write to a file instead of stdout."),
+    diff_base: str = DIFF_BASE_OPT,
     policy_path: Path = POLICY_OPT,
 ) -> None:
     """Build a receipt. Exit 0 = clean, 1 = failed checks or a finding at/above fail_on,
@@ -250,16 +296,21 @@ def render(
     if fmt not in {"md", "json", "html"}:
         console.print("[red]error:[/red] --format must be md, json or html")
         raise typer.Exit(code=2)
+    if diff_base is not None and fmt == "json":
+        console.print("[red]error:[/red] --diff-base is for md and html; use `diff-map -f json`")
+        raise typer.Exit(code=2)
     policy = load_policy(policy_path or repo / ".agent-receipts.toml")
-    receipt, steps, partial = _make_receipt(
-        files, repo, since, all_sessions, touching, changed_since, policy
-    )
+    made = _make_receipt(files, repo, since, all_sessions, touching, changed_since, policy)
+    receipt = made.receipt
+    dm = _diff_for(diff_base, made, repo, policy)
     if fmt == "json":
         text = to_json(receipt)
     elif fmt == "html":
-        text = to_html(receipt, steps, partial=partial)
+        text = to_html(
+            receipt, made.steps, partial=made.partial, diff=dm, diff_base=diff_base or ""
+        )
     else:
-        text = to_markdown(receipt)
+        text = to_markdown(receipt, summary_markdown(dm, diff_base or "") if dm else None)
     if out:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text + ("\n" if not text.endswith("\n") else ""), encoding="utf-8")
@@ -285,6 +336,7 @@ def publish(
     all_sessions: bool = ALL_OPT,
     touching: list[str] = TOUCHING_OPT,
     changed_since: str = CHANGED_OPT,
+    diff_base: str = DIFF_BASE_OPT,
     policy_path: Path = POLICY_OPT,
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print the comment instead of posting it (no network)."
@@ -299,8 +351,10 @@ def publish(
         console.print("[red]error:[/red] --gh-repo must look like OWNER/NAME")
         raise typer.Exit(code=2)
     policy = load_policy(policy_path or repo / ".agent-receipts.toml")
-    receipt, _, _ = _make_receipt(files, repo, since, all_sessions, touching, changed_since, policy)
-    body = to_markdown(receipt)
+    made = _make_receipt(files, repo, since, all_sessions, touching, changed_since, policy)
+    receipt = made.receipt
+    dm = _diff_for(diff_base, made, repo, policy)
+    body = to_markdown(receipt, summary_markdown(dm, diff_base or "") if dm else None)
     target = gh_repo or os.environ.get("GH_REPO") or "the current repo"
     if dry_run:
         typer.echo(f"[dry run] would create or update the receipt comment on {target} #{pr}:")

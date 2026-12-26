@@ -19,12 +19,15 @@ from datetime import UTC, datetime
 from jinja2 import Environment
 from markupsafe import Markup, escape
 
+from agent_receipts.diffmap import DiffMap, MappedHunk
 from agent_receipts.models import SEVERITY_ORDER, Receipt
 from agent_receipts.render import _HEX, GLYPH, _tokens, digest, full_digest
+from agent_receipts.render.diffmap import needs_attention, tested_count
 from agent_receipts.timeline import Step
 
 MAX_FINDINGS_OPEN = 10
 MAX_FILES = 200
+MAX_DIFF_ROWS = 100
 
 # Glyphs are paired with a text label everywhere (status never relies on colour alone).
 # U+FE0E asks for the text (not emoji) presentation.
@@ -96,7 +99,7 @@ h2{font-size:16px;font-weight:600;margin:0 0 8px}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
 th{font-size:12px;color:var(--text-muted);font-weight:600;text-transform:uppercase}
-td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 td.rule{white-space:nowrap}
 code,.mono{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
 .badge{display:inline-block;font:600 11px/1.4 var(--sans);text-transform:uppercase;padding:2px 6px;
@@ -120,6 +123,7 @@ ol.tl .detail,ol.tl .t{font-size:12px;color:var(--text-muted);margin-left:6px}
 ol.tl li.k-gap{color:var(--text-muted);font-style:italic}
 .tag{font:600 11px var(--sans);color:var(--status);margin-left:6px;text-transform:uppercase}
 .ok{color:var(--verified)}.bad-t{color:var(--failed)}
+.dm-why{display:block;font-size:13px;margin-top:2px;overflow-wrap:anywhere}td code{overflow-wrap:anywhere}
 .note{font-size:12px;color:var(--text-muted);margin:8px 0 0}
 dl.kv{display:grid;grid-template-columns:1fr auto;gap:4px 16px;margin:0;font-size:14px}
 dl.kv dt{overflow-wrap:anywhere}dl.kv dd{margin:0;font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
@@ -212,6 +216,33 @@ TEMPLATE = """<!doctype html>
 <p class="note">No steps to show.</p>
 {% endif %}
 </section>
+
+{% if dm %}
+<section class="card" aria-labelledby="h-diffmap">
+<h2 id="h-diffmap">Diff map ({{ dm.hunks|length }} hunks vs <code>{{ dm_base }}</code>)</h2>
+{% if dm.hunks %}
+<div class="stats dm">
+<div class="tile"><div class="n">{{ dm.counts.full }}</div><div class="l">Written by a step</div></div>
+<div class="tile"><div class="n">{{ dm_tested }}</div><div class="l">Tested after</div></div>
+<div class="tile"><div class="n">{{ dm.counts.partial }}</div><div class="l">Partly matched</div></div>
+<div class="tile"><div class="n">{{ dm.counts.unmatched + dm.counts.file_only }}</div><div class="l">Not explained</div></div>
+</div>
+<table>
+<thead><tr><th scope="col">File</th><th scope="col" class="num">Lines</th><th scope="col">Written by</th><th scope="col">Tested after</th></tr></thead>
+<tbody>
+{% for h in dm_rows %}
+<tr><td><code>{{ h.path }}</code>{% if dm_why[loop.index0] %}<span class="dm-why bad-t">{{ dm_why[loop.index0] }}{% if h.hint %} · maybe {{ h.hint|ticks }}{% endif %}</span>{% endif %}</td><td class="num mono">{{ dm_lines(h) }}</td><td>{% if h.step is not none %}<a href="#step-{{ h.step }}">step {{ h.step }}</a>{% if h.match == 'file_only' %}?{% elif h.match == 'partial' %} ({{ h.matched_lines }}/{{ h.lines }} lines){% endif %}{% else %}<span class="bad-t">no step</span>{% endif %}</td><td>{% if h.step is none %}–{% elif h.tested == 'passed' %}<span class="ok">✔ <a href="#step-{{ h.tested_step }}">step {{ h.tested_step }}</a></span>{% elif h.tested == 'failed' %}<span class="bad-t">✖ <a href="#step-{{ h.tested_step }}">step {{ h.tested_step }}</a></span>{% elif h.tested == 'unknown' %}? step {{ h.tested_step }}{% else %}<span class="bad-t">no check after it</span>{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if dm.hunks|length > dm_rows|length %}<p class="note">… and {{ dm.hunks|length - dm_rows|length }} more hunks; run <code>agent-receipts diff-map</code> for all of them.</p>{% endif %}
+{% else %}
+<p class="note">No changed lines since this base.</p>
+{% endif %}
+{% if dm.skipped %}<p class="note">Not compared (binary or too large): {{ dm.skipped|length }} files.</p>{% endif %}
+<p class="note">Shown for review only: the diff map is not part of the JSON receipt or its hash.</p>
+</section>
+{% endif %}
 
 <section class="card" aria-labelledby="h-files">
 <h2 id="h-files">Files changed ({{ r.files_changed|length }})</h2>
@@ -311,9 +342,24 @@ def _span(r: Receipt) -> tuple[int | None, int | None, str, str]:
     return None, None, "", ""
 
 
-def to_html(r: Receipt, steps: list[Step], *, partial: bool = False) -> str:
+def _dm_lines(h: MappedHunk) -> str:
+    if not h.added:
+        return f"after {h.start}"
+    return str(h.start) if h.start == h.end else f"{h.start}–{h.end}"
+
+
+def to_html(
+    r: Receipt,
+    steps: list[Step],
+    *,
+    partial: bool = False,
+    diff: DiffMap | None = None,
+    diff_base: str = "",
+) -> str:
     """Render ``r`` with timeline ``steps`` (from :func:`build_timeline`, or
-    :func:`key_steps` with ``partial=True`` when only a JSON receipt is available)."""
+    :func:`key_steps` with ``partial=True`` when only a JSON receipt is available).
+
+    ``diff`` adds a diff-map card (hunks needing review first); it is display only."""
     counts: dict[str, int] = {}
     for f in r.findings:
         counts[f.severity] = counts.get(f.severity, 0) + 1
@@ -331,6 +377,12 @@ def to_html(r: Receipt, steps: list[Step], *, partial: bool = False) -> str:
     head_full = r.head_sha.lower() if r.head_sha and _HEX.fullmatch(r.head_sha) else None
     start, end, check_tag, note = _span(r)
     span = set(range(start, end + 1)) if start is not None and end is not None else set()
+    rows: list[MappedHunk] = []
+    if diff is not None:  # hunks that need a look first, then the rest, in diff order
+        order = sorted(
+            range(len(diff.hunks)), key=lambda i: (not needs_attention(diff.hunks[i]), i)
+        )
+        rows = [diff.hunks[i] for i in order[:MAX_DIFF_ROWS]]
     return _tpl.render(
         r=r,
         csp=CSP,
@@ -359,4 +411,10 @@ def to_html(r: Receipt, steps: list[Step], *, partial: bool = False) -> str:
         generated=_utc(r.generated_at).strftime("%Y-%m-%d %H:%M UTC"),
         digest=digest(r),
         full_digest=full_digest(r),
+        dm=diff,
+        dm_base=diff_base,
+        dm_rows=rows,
+        dm_why=[needs_attention(h) for h in rows],
+        dm_tested=tested_count(diff) if diff is not None else 0,
+        dm_lines=_dm_lines,
     )

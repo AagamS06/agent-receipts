@@ -12,8 +12,8 @@ Reads coding-agent session logs (Claude Code `~/.claude/projects/**/*.jsonl`, Co
 Python 3.11+.
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.6.0"
-agent-receipts --version      # agent-receipts 0.6.0
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.7.0"
+agent-receipts --version      # agent-receipts 0.7.0
 ```
 
 ## 2. Inputs
@@ -40,6 +40,7 @@ agent-receipts render --all --since 2h -f json -o receipt.json
 agent-receipts render --all --changed-since origin/main -o receipt.md   # all agent work behind this branch
 agent-receipts render receipt.json                   # re-render a saved JSON receipt as Markdown
 agent-receipts render path/to/session.jsonl -f html -o receipt.html   # one-page HTML receipt + timeline
+agent-receipts render --all --changed-since origin/main --diff-base origin/main   # receipt + diff-map summary
 agent-receipts publish --pr 12 --all --changed-since origin/main --dry-run   # preview the PR comment
 agent-receipts publish --pr 12 --all --changed-since origin/main             # post / update it
 agent-receipts check receipt.json --pr 12           # posted comment matches the file? made at HEAD?
@@ -93,9 +94,11 @@ HTML (`-f html`): one offline page (no network, inline CSS, CSP `default-src 'no
 
 `match` in `-f json`: `full` (every telling line was written by logged steps), `partial`, `file_only` (a step edited the file, lines not logged: `codex exec --json`, notebooks), `unmatched` (no step wrote it). Without files it uses every session from the last 7 days that edited a changed file. Exit codes: `0` ok · `1` unmatched hunks with `--fail-unmatched` · `2` bad input or unknown ref · `3` nothing changed, or no session found.
 
+`--diff-base REF` (on `render` md/html and `publish`) adds a diff-map summary to the receipt from the same sessions: a line like "4 of 6 hunks since HEAD written by a logged agent step · 3 tested after · 0 partly matched · 2 not explained", then a folded table of hunks to review first (unmatched, file only, partly matched, or no passing check after them). In HTML it is a card with tiles and links to timeline steps. It is display only (not in the JSON or its hash, so `check` is unaffected), needs session logs (a saved `.json` → exit 2) and is refused with `-f json` (use `diff-map -f json`).
+
 `publish` keeps one comment per PR: it creates it the first time and edits the same comment afterwards (only a receipt comment by the same account).
 
-GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.6.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
+GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.7.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
 
 JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last_edit_idx, last_check_idx}`, `findings[{rule_id, severity, title, evidence, event_idx}]`, `files_changed`, `assumptions`, `usage{tokens_by_model, total_tokens, tool_counts, mcp_servers, commands_run}`, `sessions`, `repo`, `branch`, `head_sha`. The full JSON Schema (draft 2020-12) is `schema/receipt.v1.json` in the repo, or `agent-receipts schema`.
 
@@ -132,4 +135,4 @@ For a diff map, lead with hunks that are unmatched or have "no check after it" /
 - Log formats are undocumented and can change; corrupt or truncated records never stop a receipt; unrecognised records are counted under "unrecognised records" — mention them if present.
 - Don't post the receipt to a PR or anywhere else unless the user asks; when they do, show the `--dry-run` output first if they haven't seen the receipt.
 - Agent text in the Markdown receipt is neutralised (no @mentions, links, raw HTML or injected Markdown), but the receipt is still public once posted on a public repo.
-- Roadmap (not in v0.6.0): the diff map inside the PR comment, receipts from CI artifacts, PyPI package, more adapters (Gemini CLI, Aider).
+- Roadmap (not in v0.7.0): `ls` command, receipts from CI artifacts, PyPI package, more adapters (Gemini CLI, Aider).

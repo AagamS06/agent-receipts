@@ -1,0 +1,188 @@
+"""render/publish --diff-base: a diff-map summary inside the receipt, display only."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from agent_receipts.adapters import load
+from agent_receipts.check import parse_comment
+from agent_receipts.cli import app
+from agent_receipts.diffmap import DiffMap, MappedHunk, build_map, read_diff
+from agent_receipts.policy import Policy
+from agent_receipts.receipt import build, merged_events
+from agent_receipts.redact import Redactor
+from agent_receipts.render import full_digest, to_markdown
+from agent_receipts.render.diffmap import (
+    MAX_ATTENTION,
+    needs_attention,
+    summary_line,
+    summary_markdown,
+)
+from agent_receipts.render.html import MAX_DIFF_ROWS, to_html
+
+runner = CliRunner()
+DEMO = Path(__file__).parent.parent / "examples" / "diff-map"
+LOG = DEMO / "session.jsonl"
+
+
+def git(cwd: Path, *args: str) -> None:
+    cfg = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", *cfg, *args], cwd=cwd, check=True, capture_output=True)
+
+
+@pytest.fixture
+def demo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    for p in (DEMO / "before").iterdir():
+        shutil.copy(p, root / p.name)
+    git(root, "init", "-q", "-b", "main")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    for p in (DEMO / "after").iterdir():
+        shutil.copy(p, root / p.name)
+    return root
+
+
+def demo_map(root: Path) -> tuple[DiffMap, object]:
+    s = load(LOG)
+    events = merged_events([s], Policy())
+    commit, hunks, skipped = read_diff(root, "HEAD")
+    m = build_map(commit, hunks, [s], events, root, Redactor(), skipped, trust_cwd=True)
+    return m, Redactor().receipt(build([s], Policy(), events=events))
+
+
+def hunk(path: str = "a.py", **kw: object) -> MappedHunk:
+    base: dict[str, object] = dict(
+        path=path, start=1, end=1, added=1, removed=0, match="full", matched_lines=1, lines=1
+    )
+    base.update(kw)
+    return MappedHunk(**base)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("kw", "why"),
+    [
+        ({"match": "full", "step": 3, "tested": "passed", "tested_step": 4}, ""),
+        ({"match": "unmatched"}, "no logged step wrote it"),
+        ({"match": "file_only", "step": 2}, "file edited, lines not logged"),
+        ({"step": 3, "tested": "failed", "tested_step": 4}, "checks after it failed"),
+        ({"step": 3, "tested": "none"}, "no check ran after it"),
+        ({"step": 3, "tested": "unknown"}, "check after it has no exit code"),
+        (
+            {"match": "partial", "step": 3, "tested": "passed", "matched_lines": 1, "lines": 3},
+            "only 1 of 3 lines match a step",
+        ),
+    ],
+)
+def test_needs_attention(kw: dict[str, object], why: str) -> None:
+    assert needs_attention(hunk(**kw)) == why
+
+
+def test_summary_on_the_demo(demo: Path) -> None:
+    m, _ = demo_map(demo)
+    line = summary_line(m, "HEAD")
+    assert line.startswith("4 of 6 hunks since `HEAD` written by a logged agent step")
+    assert "3 tested after" in line and "2 not explained" in line
+    text = summary_markdown(m, "HEAD")
+    assert "3 hunks to review first" in text
+    rows = [r for r in text.splitlines() if r.startswith("| `")]
+    assert [r.split("|")[1].strip() for r in rows] == [
+        "`README.md`",
+        "`deploy.py`",
+        "`settings.py`",
+    ]
+    assert "sed -i" in text and "min(self.capacity" not in text  # never file content
+
+
+def test_summary_with_no_changes_and_no_flags() -> None:
+    assert summary_markdown(DiffMap("0" * 40, []), "main") == (
+        "**Diff map:** no changed lines since `main`"
+    )
+    clean = DiffMap("0" * 40, [hunk(step=1, tested="passed", tested_step=2)])
+    assert "<details>" not in summary_markdown(clean, "main")
+
+
+def test_summary_is_inert_and_capped() -> None:
+    evil = "@octocat <img src=x> | # hi"
+    hunks = [hunk("x|y`.py", match="unmatched", hint=evil) for _ in range(MAX_ATTENTION + 3)]
+    text = summary_markdown(DiffMap("0" * 40, hunks), "main")
+    assert "<img" not in text and "@octocat" not in text
+    row = next(r for r in text.splitlines() if r.startswith("| `"))
+    assert row.replace("\\|", "").count("|") == 5  # pipes in the path and hint stay in their cells
+    assert "and 3 more" in text
+
+
+def test_markdown_receipt_hash_is_unchanged(demo: Path) -> None:
+    m, receipt = demo_map(demo)
+    plain = to_markdown(receipt)  # type: ignore[arg-type]
+    with_map = to_markdown(receipt, summary_markdown(m, "HEAD"))  # type: ignore[arg-type]
+    assert "**Diff map:**" in with_map and "**Diff map:**" not in plain
+    stamp = parse_comment(with_map)
+    assert stamp is not None and stamp.digest == full_digest(receipt)  # type: ignore[arg-type]
+    assert with_map.index("**Diff map:**") < with_map.index("<sub>generated by")
+
+
+def test_html_card(demo: Path) -> None:
+    m, receipt = demo_map(demo)
+    page = to_html(receipt, [], diff=m, diff_base="HEAD")  # type: ignore[arg-type]
+    assert 'id="h-diffmap"' in page and "6 hunks vs <code>HEAD</code>" in page
+    assert 'href="#step-8"' in page and "no check ran after it" in page
+    # flagged hunks come first
+    assert page.index("deploy.py") < page.index("limiter.py")
+    assert 'id="h-diffmap"' not in to_html(receipt, [])  # type: ignore[arg-type]
+
+
+def test_html_card_escapes_and_caps() -> None:
+    _, receipt = demo_map_receipt_only()
+    hunks = [hunk("<img src=x>.py", match="unmatched", hint="step 1 ran `<b>`")]
+    hunks += [
+        hunk(f"f{i}.py", step=1, tested="passed", tested_step=2) for i in range(MAX_DIFF_ROWS)
+    ]
+    page = to_html(receipt, [], diff=DiffMap("0" * 40, hunks), diff_base="main")
+    assert "<img src=x>" not in page and "&lt;img src=x&gt;" in page
+    assert "<code>&lt;b&gt;</code>" in page
+    assert "… and 1 more hunks" in page
+
+
+def demo_map_receipt_only() -> tuple[None, object]:
+    s = load(LOG)
+    return None, Redactor().receipt(build([s], Policy()))
+
+
+# ---- command -------------------------------------------------------------------
+
+
+def run(*args: str) -> tuple[int, str]:
+    r = runner.invoke(app, list(args))
+    return r.exit_code, r.output
+
+
+def test_render_md_and_html(demo: Path, tmp_path: Path) -> None:
+    code, out = run("render", str(LOG), "--repo", str(demo), "--diff-base", "HEAD")
+    assert code == 0 and "**Diff map:** 4 of 6 hunks" in out
+    page = tmp_path / "r.html"
+    args = ["render", str(LOG), "--repo", str(demo), "--diff-base", "HEAD", "-f", "html"]
+    code, _ = run(*args, "-o", str(page))
+    assert code == 0 and 'id="h-diffmap"' in page.read_text()
+
+
+def test_publish_dry_run(demo: Path) -> None:
+    args = ["publish", str(LOG), "--pr", "3", "--repo", str(demo), "--dry-run"]
+    code, out = run(*args, "--diff-base", "HEAD")
+    assert code == 0 and "**Diff map:** 4 of 6 hunks" in out
+    assert "**Diff map:**" not in run(*args)[1]
+
+
+def test_bad_input(demo: Path, tmp_path: Path) -> None:
+    log, repo = str(LOG), str(demo)
+    assert run("render", log, "--repo", repo, "--diff-base", "nope")[0] == 2
+    assert run("render", log, "--repo", repo, "--diff-base=--output=x")[0] == 2
+    assert run("render", log, "--repo", repo, "--diff-base", "HEAD", "-f", "json")[0] == 2
+    saved = tmp_path / "r.json"
+    assert run("render", log, "--repo", repo, "-f", "json", "-o", str(saved))[0] == 0
+    code, out = run("render", str(saved), "--repo", repo, "--diff-base", "HEAD")
+    assert code == 2 and "needs session logs" in out

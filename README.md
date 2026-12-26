@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)
-![Version](https://img.shields.io/badge/version-0.6.0-2B8A3E)
+![Version](https://img.shields.io/badge/version-0.7.0-2B8A3E)
 [![CI](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml/badge.svg)](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml)
 ![Claude skill](https://img.shields.io/badge/Claude-skill-D97757)
 ![Local-first](https://img.shields.io/badge/data-stays%20local-2B8A3E)
@@ -32,11 +32,12 @@ Built from a gap analysis of YC **Fall 2026** and **Summer 2026** companies. The
 
 ## Features
 
-| | v0.6.0 | Later |
+| | v0.7.0 | Later |
 |---|---|---|
 | Claude Code + Codex CLI adapters (rollout files and `codex exec --json`) → one event schema | ✅ | Gemini CLI, Aider, Cursor |
 | Verification verdict: `VERIFIED` / `STALE` / `FAILED` / `UNVERIFIED`, with the reason | ✅ | |
-| **Diff map** (`diff-map`): which agent step wrote each changed hunk, the prompt behind it, whether checks passed after it, and which hunks no step wrote | ✅ (0.6.0) | shown in the PR comment |
+| **Diff map** (`diff-map`): which agent step wrote each changed hunk, the prompt behind it, whether checks passed after it, and which hunks no step wrote | ✅ (0.6.0) | |
+| **Diff map in the receipt** (`render` / `publish --diff-base origin/main`): one summary line plus the hunks to review first in the PR comment, a diff-map card in the HTML receipt; display only, the hash doesn't change | ✅ (0.7.0) | |
 | 25 deterministic risk rules (FS, GIT, SEC, NET, PERM, DB, CI) + `.agent-receipts.toml` overrides and project rules | ✅ (25 since 0.4.0) | org policy packs |
 | [Rule catalogue](docs/rules.md) generated from the rules themselves (why each one matters, a tested example, the pattern); `rules -f markdown / json` | ✅ (0.4.0) | |
 | Secret redaction (key patterns, entropy, home paths, truncation) before any output | ✅ | |
@@ -59,7 +60,7 @@ Python 3.11+ · Typer · Pydantic v2 · Rich · Jinja2 · pytest · ruff · mypy
 ## Getting started
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.6.0"   # or: pipx install ...
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.7.0"   # or: pipx install ...
 
 agent-receipts scan --since 24h                 # recent Claude Code / Codex sessions + verdicts
 agent-receipts render                           # receipt for the latest session in this repo
@@ -161,6 +162,39 @@ How to read it: a person changed `deploy.py`, so no step matches. `settings.py` 
 
 `--fail-unmatched` exits 1 when a hunk matches no step; `2` is bad input, `3` nothing changed or no session found.
 
+#### The diff map inside the receipt: `--diff-base`
+
+Add `--diff-base REF` to `render` or `publish` and the receipt gets a diff-map summary built from the same sessions: one line saying how much of the diff a logged, tested step explains, then (folded) the hunks a reviewer should look at first: unmatched, file only, partly matched, or with no passing check after them.
+
+```bash
+agent-receipts publish --pr 12 --all --changed-since origin/main --diff-base origin/main
+agent-receipts render session.jsonl --diff-base main -f html -o receipt.html
+```
+
+Real output for the demo above (`render examples/diff-map/session.jsonl --repo <demo> --diff-base HEAD`, end of the comment):
+
+```markdown
+**Diff map:** 4 of 6 hunks since `HEAD` written by a logged agent step · 3 tested after · 0 partly matched · 2 not explained
+
+<details><summary>3 hunks to review first</summary>
+
+| File | Lines | Written by | Why |
+|---|---|---|---|
+| `README.md` | 3 | step 8 | no check ran after it |
+| `deploy.py` | 2 | **no step matches** | no logged step wrote it |
+| `settings.py` | 2 | **no step matches** | no logged step wrote it · maybe step 5 ran `sed -i 's/BURST = 500/BURST = 100/' settings.py` |
+
+Full table: `agent-receipts diff-map`
+
+</details>
+```
+
+In the HTML receipt it is a card with four tiles and a table (hunks to review first on top, step numbers link to the timeline):
+
+![Diff-map card in the HTML receipt](docs/media/receipt-diffmap.png)
+
+The summary is for reading only: it is not in the JSON receipt, so the receipt hash and `check` work exactly as before. It needs session logs (a saved `.json` receipt has no edits, so that is exit 2), and it is not available with `-f json` (use `diff-map -f json`).
+
 Exit codes (for scripts and CI): `0` clean · `1` checks failed, or a finding at/above `fail_on` (default `high`) · `2` bad input · `3` no session found · `4` (`publish` only) could not post to GitHub.
 
 ### Which sessions belong to my PR?
@@ -219,7 +253,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AagamS06/agent-receipts/action@v0.6.0
+      - uses: AagamS06/agent-receipts/action@v0.7.0
         with:
           receipt: .agent-receipts/receipt.json   # default
           require-receipt: "false"                # "true": every PR must carry a receipt
@@ -297,7 +331,7 @@ Full tree in [Architecture.md](Architecture.md#3-folder-and-file-structure).
 
 ## Roadmap
 
-Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL, in 0.5.0 the HTML receipt with a timeline, and in 0.6.0 `diff-map`. Next: a demo GIF, the CI-artifact input for the Action, then PyPI. Checklists and exit criteria in [Phases.md](Phases.md).
+Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL, in 0.5.0 the HTML receipt with a timeline, in 0.6.0 `diff-map`, and in 0.7.0 the diff map inside the receipt (`--diff-base`). Next: `ls`, a demo GIF, the CI-artifact input for the Action, then PyPI. Checklists and exit criteria in [Phases.md](Phases.md).
 
 ## Docs
 
