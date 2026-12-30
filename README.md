@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB)
-![Version](https://img.shields.io/badge/version-0.7.0-2B8A3E)
+![Version](https://img.shields.io/badge/version-0.8.0-2B8A3E)
 [![CI](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml/badge.svg)](https://github.com/AagamS06/agent-receipts/actions/workflows/ci.yml)
 ![Claude skill](https://img.shields.io/badge/Claude-skill-D97757)
 ![Local-first](https://img.shields.io/badge/data-stays%20local-2B8A3E)
@@ -32,7 +32,7 @@ Built from a gap analysis of YC **Fall 2026** and **Summer 2026** companies. The
 
 ## Features
 
-| | v0.7.0 | Later |
+| | v0.8.0 | Later |
 |---|---|---|
 | Claude Code + Codex CLI adapters (rollout files and `codex exec --json`) → one event schema | ✅ | Gemini CLI, Aider, Cursor |
 | Verification verdict: `VERIFIED` / `STALE` / `FAILED` / `UNVERIFIED`, with the reason | ✅ | |
@@ -42,6 +42,7 @@ Built from a gap analysis of YC **Fall 2026** and **Summer 2026** companies. The
 | [Rule catalogue](docs/rules.md) generated from the rules themselves (why each one matters, a tested example, the pattern); `rules -f markdown / json` | ✅ (0.4.0) | |
 | Secret redaction (key patterns, entropy, home paths, truncation) before any output | ✅ | |
 | Markdown (PR comment) and JSON receipts, `scan` table of recent sessions; `render` also re-renders a saved JSON receipt | ✅ | |
+| **`ls` + `--session ID`**: recent sessions with a short id, length, checks run, verdict and the first prompt (redacted); pick exactly which sessions `render` / `publish` use; `ls -f json` for scripts | ✅ (0.8.0) | |
 | **HTML receipt with a step timeline** (`render -f html`): one offline file, verdict bracket from last edit to last check, risky steps flagged, light/dark, phone width, same tamper-evident hash | ✅ (0.5.0) | |
 | Published JSON Schema for receipts (`schema/receipt.v1.json`, `agent-receipts schema`) | ✅ (0.1.1) | |
 | Session matching by repo **or by edited files**: `--touching FILE`, `--changed-since origin/main` | ✅ (0.1.1) | |
@@ -60,9 +61,11 @@ Python 3.11+ · Typer · Pydantic v2 · Rich · Jinja2 · pytest · ruff · mypy
 ## Getting started
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.7.0"   # or: pipx install ...
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.8.0"   # or: pipx install ...
 
 agent-receipts scan --since 24h                 # recent Claude Code / Codex sessions + verdicts
+agent-receipts ls --since 7d                    # the same with ids, length, checks and first prompt
+agent-receipts render --session 3f1c9a2e        # receipt for the session with that id (from ls)
 agent-receipts render                           # receipt for the latest session in this repo
 agent-receipts render ~/.claude/projects/<dir>/<session>.jsonl -o receipt.md
 agent-receipts render --all --since 2h -f json  # combine every session in the window
@@ -100,6 +103,32 @@ Real output for `examples/claude-code-session.jsonl`:
 > [!WARNING]
 > **GIT002 · high** — Force push: `git push --force origin fix/rate-limit` (step 16)
 ```
+
+### Which session? `ls` and `--session`
+
+`render` takes the latest session by default. When several agents worked in the same window, `ls` shows them side by side with a short id, and `--session` picks exactly the ones you want (repeat it to combine sessions, or give a prefix of 4+ characters):
+
+```bash
+agent-receipts ls --since 7d                     # newest first; --repo, --touching, --changed-since work like scan
+agent-receipts ls -f json                        # the same as data, incl. the full id and the log path
+agent-receipts render --session 3f1c9a2e --since 7d -f html -o receipt.html
+agent-receipts publish --pr 12 --session 3f1c --session 0199 --since 7d   # one receipt for two sessions
+```
+
+Real output with the two example logs copied to where Claude Code and Codex keep them:
+
+```text
+┏━━━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Id       ┃ Harness     ┃ Started     ┃ Length ┃ Verdict  ┃ Checks                  ┃ Edits here ┃ First prompt                                               ┃
+┡━━━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ 0199a0c4 │ codex       │ 11-14 03:00 │ 50s    │ FAILED   │ npm test                │ 0          │ Add proration to invoices.                                 │
+│ 3f1c9a2e │ claude_code │ 11-14 01:00 │ 2m     │ VERIFIED │ pytest -q, ruff check . │ 0          │ The rate limiter lets bursts through. Fix it and make      │
+│          │             │             │        │          │                         │            │ sure…                                                      │
+└──────────┴─────────────┴─────────────┴────────┴──────────┴─────────────────────────┴────────────┴────────────────────────────────────────────────────────────┘
+Receipt for one: agent-receipts render --session 0199a0c4
+```
+
+The first prompt goes through the same redactor as receipts and is cut to one line; log text is printed as plain text, never as terminal markup. Ids are 8 characters unless two sessions would look the same. Two log files with the same session id (a resumed conversation) are one session to `--session`. `--session` searches the `--since` window (default 24h), so pass the same window you listed with.
 
 ### HTML receipt with a timeline
 
@@ -253,7 +282,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: AagamS06/agent-receipts/action@v0.7.0
+      - uses: AagamS06/agent-receipts/action@v0.8.0
         with:
           receipt: .agent-receipts/receipt.json   # default
           require-receipt: "false"                # "true": every PR must carry a receipt
@@ -331,7 +360,7 @@ Full tree in [Architecture.md](Architecture.md#3-folder-and-file-structure).
 
 ## Roadmap
 
-Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL, in 0.5.0 the HTML receipt with a timeline, in 0.6.0 `diff-map`, and in 0.7.0 the diff map inside the receipt (`--diff-base`). Next: `ls`, a demo GIF, the CI-artifact input for the Action, then PyPI. Checklists and exit criteria in [Phases.md](Phases.md).
+Done: Phase 0 Setup, Phase 1 Ingest + verification (incl. touched-files matching, 0.1.1), most of Phase 2 (risk, redaction, Markdown/JSON, JSON Schema, `mypy --strict`), most of Phase 3 (`publish --pr`, GitHub Action, injection hardening, 0.2.0; tamper-evident footer + `check`, corrupt/large-log fuzz tests, 0.3.0), in 0.4.0 the last Phase 2/3 items: 25 rules, rule catalogue, verdict + troubleshooting docs, Dependabot + CodeQL, in 0.5.0 the HTML receipt with a timeline, in 0.6.0 `diff-map`, in 0.7.0 the diff map inside the receipt (`--diff-base`), and in 0.8.0 `ls` + `--session` (the last Phase 2 item). Next: a demo GIF, the CI-artifact input for the Action, then PyPI. Checklists and exit criteria in [Phases.md](Phases.md).
 
 ## Docs
 
