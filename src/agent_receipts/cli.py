@@ -11,7 +11,9 @@ from pathlib import Path
 import typer
 from pydantic import ValidationError
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
+from rich.text import Text
 
 from agent_receipts import __version__
 from agent_receipts.adapters import load
@@ -31,6 +33,7 @@ from agent_receipts.discovery import (
     touches,
 )
 from agent_receipts.github import ACTIONS_BOT, CURRENT_REPO, Publisher, PublishError
+from agent_receipts.listing import duration_text, pick, rows
 from agent_receipts.models import Event, Receipt, Session
 from agent_receipts.policy import Policy, load_policy
 from agent_receipts.receipt import build, merged_events, repo_root
@@ -198,6 +201,7 @@ def _make_receipt(
     touching: list[str] | None,
     changed_since: str | None,
     policy: Policy,
+    session_ids: list[str] | None = None,
 ) -> Made:
     """Build (and redact) a receipt from session logs, or load one saved with ``-f json``.
 
@@ -224,7 +228,19 @@ def _make_receipt(
         except ValueError as exc:
             console.print(f"[red]error:[/red] {exc}")
             raise typer.Exit(code=2) from exc
-    if not given:
+    if session_ids:
+        if given or touching or changed_since:
+            console.print(
+                "[red]error:[/red] --session picks sessions by id; don't combine it with "
+                "session files, --touching or --changed-since"
+            )
+            raise typer.Exit(code=2)
+        try:
+            sessions = pick(_recent_sessions(since, None), session_ids)
+        except ValueError as exc:
+            console.print(f"[red]error:[/red] {escape(str(exc))} (last {since}; widen --since?)")
+            raise typer.Exit(code=2) from exc
+    elif not given:
         wanted = _touch_list(repo, touching, changed_since)
         found = _recent_sessions(since, repo, wanted)
         sessions = found if all_sessions else found[:1]
@@ -271,9 +287,75 @@ DIFF_BASE_OPT = typer.Option(
     help="Add a diff-map summary vs this git ref (e.g. origin/main): which changed hunks a "
     "logged, tested step wrote. Display only; the JSON receipt and its hash don't change.",
 )
+SESSION_OPT = typer.Option(
+    None,
+    "--session",
+    help="Use the session with this id (or a prefix of 4+ chars, as `ls` prints it) from the "
+    "--since window; repeatable to combine sessions.",
+)
 POLICY_OPT = typer.Option(
     None, "--policy", help="Policy file (default: <repo>/.agent-receipts.toml)."
 )
+
+
+@app.command("ls")
+def ls_cmd(
+    since: str = typer.Option("24h", help="Look back window, e.g. 30m, 24h, 7d."),
+    repo: Path = typer.Option(
+        None, help="Only sessions that ran inside this folder or edited a file in it."
+    ),
+    touching: list[str] = typer.Option(
+        None, "--touching", help="Only sessions that edited this file (repeatable)."
+    ),
+    changed_since: str = typer.Option(
+        None, "--changed-since", help="Only sessions that edited a file changed since this git ref."
+    ),
+    fmt: str = typer.Option("table", "--format", "-f", help="table or json."),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, help="Show at most this many."),
+    policy_path: Path = POLICY_OPT,
+) -> None:
+    """List recent sessions, newest first, with the id to pass to `render --session`, how
+    long each ran, the checks it ran, its verdict and its first prompt (redacted).
+    Exit 0 = listed, 2 = bad input, 3 = no session found."""
+    if fmt not in {"table", "json"}:
+        console.print("[red]error:[/red] --format must be table or json")
+        raise typer.Exit(code=2)
+    root = repo or Path(".")
+    files = _touch_list(root, touching, changed_since)
+    sessions = _recent_sessions(since, repo, files)
+    if not sessions:
+        if fmt == "json":
+            typer.echo("[]")
+        else:
+            console.print(f"No Claude Code or Codex sessions found in the last {since}.")
+        raise typer.Exit(code=3)
+    policy = load_policy(policy_path or root / ".agent-receipts.toml")
+    redactor = Redactor(policy.extra_patterns, policy.max_output_chars)
+    shown = rows(sessions[:limit], root, policy, redactor)
+    if fmt == "json":
+        typer.echo(json.dumps([r.as_dict() for r in shown], indent=2))
+        return
+    more = f", {len(sessions) - limit} more with --limit" if len(sessions) > limit else ""
+    table = Table(title=f"Agent sessions (last {since}{more})")
+    for col in ("Id", "Harness", "Started", "Length", "Verdict", "Checks", "Edits here"):
+        table.add_column(col, no_wrap=col in {"Id", "Started"})
+    table.add_column("First prompt", overflow="fold")
+    for r, s in zip(shown, sessions, strict=False):
+        started = s.started_at.astimezone().strftime("%m-%d %H:%M") if s.started_at else "?"
+        checks = ", ".join(r.checks[:3]) + (f" +{len(r.checks) - 3}" if len(r.checks) > 3 else "")
+        table.add_row(
+            r.short_id,
+            r.harness,
+            started,
+            duration_text(r.duration_s),
+            r.verdict,
+            Text(checks or "-"),
+            str(r.edits_here),
+            Text(r.first_prompt or "-"),  # log text: never parsed as Rich markup
+        )
+    console.print(table)
+    window = "" if since == "24h" else f" --since {since}"
+    typer.echo(f"Receipt for one: agent-receipts render --session {shown[0].short_id}{window}")
 
 
 @app.command()
@@ -289,6 +371,7 @@ def render(
     ),
     out: Path = typer.Option(None, "--out", "-o", help="Write to a file instead of stdout."),
     diff_base: str = DIFF_BASE_OPT,
+    session_ids: list[str] = SESSION_OPT,
     policy_path: Path = POLICY_OPT,
 ) -> None:
     """Build a receipt. Exit 0 = clean, 1 = failed checks or a finding at/above fail_on,
@@ -300,7 +383,9 @@ def render(
         console.print("[red]error:[/red] --diff-base is for md and html; use `diff-map -f json`")
         raise typer.Exit(code=2)
     policy = load_policy(policy_path or repo / ".agent-receipts.toml")
-    made = _make_receipt(files, repo, since, all_sessions, touching, changed_since, policy)
+    made = _make_receipt(
+        files, repo, since, all_sessions, touching, changed_since, policy, session_ids
+    )
     receipt = made.receipt
     dm = _diff_for(diff_base, made, repo, policy)
     if fmt == "json":
@@ -337,6 +422,7 @@ def publish(
     touching: list[str] = TOUCHING_OPT,
     changed_since: str = CHANGED_OPT,
     diff_base: str = DIFF_BASE_OPT,
+    session_ids: list[str] = SESSION_OPT,
     policy_path: Path = POLICY_OPT,
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Print the comment instead of posting it (no network)."
@@ -351,7 +437,9 @@ def publish(
         console.print("[red]error:[/red] --gh-repo must look like OWNER/NAME")
         raise typer.Exit(code=2)
     policy = load_policy(policy_path or repo / ".agent-receipts.toml")
-    made = _make_receipt(files, repo, since, all_sessions, touching, changed_since, policy)
+    made = _make_receipt(
+        files, repo, since, all_sessions, touching, changed_since, policy, session_ids
+    )
     receipt = made.receipt
     dm = _diff_for(diff_base, made, repo, policy)
     body = to_markdown(receipt, summary_markdown(dm, diff_base or "") if dm else None)
