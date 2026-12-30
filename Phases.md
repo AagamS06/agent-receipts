@@ -48,7 +48,7 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 - [x] JSON renderer + exported JSON Schema (`schema/receipt.v1.json`, `agent-receipts schema`; 0.1.1)
 - [x] `usage.py` — tokens per model, tool and MCP inventory
 - [x] Assumption extraction from agent messages
-- [ ] `agent-receipts render` and `ls` — `render` done (`scan` covers `ls` for now)
+- [x] `agent-receipts render` and `ls` (`ls` + `--session ID` on render/publish: 0.8.0)
 - [x] `mypy --strict` passing (enforced in CI; 0.1.1)
 - [x] Tests: each rule TP + near-miss; redactor leak suite
 
@@ -81,6 +81,12 @@ Each phase ends with explicit exit criteria. Don't start the next phase until th
 - [ ] Collect feedback issues; triage into Backlog
 
 **Exit criteria:** 10 repos using the Action or CLI; 3 external issues/PRs; post-launch notes in Memory.md.
+
+### Shipped in v0.8.0 (2026-12-30)
+`ls`: recent sessions newest first with a short id, length, checks run, verdict, edits in the repo and the first prompt (redacted, one line, never parsed as terminal markup); `-f json` with full id, log path and times; `--limit`; `--repo` / `--touching` / `--changed-since` like `scan`. `--session ID` (prefix of 4+ chars, repeatable) on `render` and `publish` picks exactly those sessions; ambiguous or unknown ids exit 2 with the candidates. 268 tests.
+
+### Shipped in v0.7.0 (2026-12-26)
+`--diff-base` on `render`/`publish`: diff-map summary in the Markdown receipt and a diff-map card in the HTML receipt; display only. 256 tests.
 
 ### Shipped in v0.6.0 (2026-12-18)
 `diff-map`: every hunk of the diff (merge base → working tree) mapped to the agent step that wrote it, the prompt it answered and whether checks passed after that step; unmatched hunks get a lead when a logged command could explain them; `--unmatched`, `--fail-unmatched`, Markdown + JSON; adapters now record the lines each edit changed (Claude Code `Edit`/`MultiEdit`/`Write`/`structuredPatch`, Codex `apply_patch`) and whether the edit failed; runnable demo `examples/diff-map/`; 240 tests.

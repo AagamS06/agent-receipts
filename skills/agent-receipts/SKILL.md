@@ -12,8 +12,8 @@ Reads coding-agent session logs (Claude Code `~/.claude/projects/**/*.jsonl`, Co
 Python 3.11+.
 
 ```bash
-pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.7.0"
-agent-receipts --version      # agent-receipts 0.7.0
+pip install "git+https://github.com/AagamS06/agent-receipts.git@v0.8.0"
+agent-receipts --version      # agent-receipts 0.8.0
 ```
 
 ## 2. Inputs
@@ -22,6 +22,7 @@ agent-receipts --version      # agent-receipts 0.7.0
 - **A branch / PR**: `--changed-since origin/main` keeps only sessions that edited a file changed since that git ref (committed, uncommitted or untracked); add `--all` to combine them. `--touching FILE` (repeatable) does the same for named files.
 - **A session file**: pass the `.jsonl` path. The harness is auto-detected.
 - **Several sessions**: `--all --since 2h` combines every matching session.
+- **Specific sessions by id**: `--session ID` (from `ls`; a prefix of 4+ characters works; repeatable) on `render` / `publish`, searched in the `--since` window. Not combinable with session files, `--touching` or `--changed-since`.
 - **A saved receipt**: one `.json` written with `render -f json` (for `render`, `publish` or `check`).
 - **Something to check against** (for `check`): a posted comment saved as a file (`--comment`), a digest from a footer (`--digest sha256:…`), or `--pr N` to fetch the comment with `gh`.
 - **A PR number** (for `publish`): `--pr N`; the repo comes from `gh` in the current folder, or `--gh-repo OWNER/NAME`. Needs the GitHub CLI logged in (`gh auth login`).
@@ -34,6 +35,8 @@ Example sessions in the repo: `examples/claude-code-session.jsonl`, `examples/co
 
 ```bash
 agent-receipts scan --since 24h [--repo .]           # table: harness, time, verdict, findings, edits in repo, folder
+agent-receipts ls --since 7d [--repo .] [-f json]    # newest first: id, length, checks run, verdict, first prompt (redacted)
+agent-receipts render --session 3f1c9a2e --since 7d  # receipt for the session ls listed with that id
 agent-receipts render                                # Markdown receipt for the latest session in this repo
 agent-receipts render path/to/session.jsonl -o receipt.md
 agent-receipts render --all --since 2h -f json -o receipt.json
@@ -82,6 +85,8 @@ With `--pr`, `check` trusts the newest receipt comment by `github-actions[bot]` 
 
 HTML (`-f html`): one offline page (no network, inline CSS, CSP `default-src 'none'`) with the verdict, findings and a timeline of every step. A coloured bracket joins the last edit and the last check (green = verified, amber = stale, red = failed); risky steps show the rule id. Rendered from a session log it shows all steps (capped at 300 rows; the last edit, last check and risky steps are always kept). Rendered from a saved `.json` it shows only the steps the receipt names, since the JSON holds no events. It carries the same receipt hash, so `check receipt.json --comment receipt.html` works. Point the user to the file; don't paste its HTML into chat.
 
+`ls`: one row per session, newest first — `Id` (pass it to `--session`), harness, start time, length, `Checks` (the test/lint commands it ran), verdict, files it edited inside `--repo`, and the first prompt (redacted, one line). When the user asks for a receipt but several sessions ran, run `ls`, ask (or pick by the prompt) and use `render --session ID` with the same `--since`. `-f json` adds the full id, log path, cwd, start/end times and findings count. Exit `3` = no session in the window.
+
 `diff-map` walks the git diff hunk by hunk. Columns: changed lines, the step that wrote them, whether tests/lint passed after that step, and the prompt it was answering. Real output (one row; from `examples/diff-map`):
 
 ```markdown
@@ -98,7 +103,7 @@ HTML (`-f html`): one offline page (no network, inline CSS, CSP `default-src 'no
 
 `publish` keeps one comment per PR: it creates it the first time and edits the same comment afterwards (only a receipt comment by the same account).
 
-GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.7.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
+GitHub Action for CI (the user commits `.agent-receipts/receipt.json` made with `render --all --changed-since origin/main -f json -o .agent-receipts/receipt.json`): copy `examples/agent-receipts-workflow.yml` from the repo to `.github/workflows/`. It uses `AagamS06/agent-receipts/action@v0.8.0` with inputs `receipt`, `pr`, `require-receipt`, `fail-on-findings`, needs `permissions: pull-requests: write`, and can't comment on PRs from forks (read-only token).
 
 JSON (`-f json`) follows schema version 1: `verdict{status, reason, checks, last_edit_idx, last_check_idx}`, `findings[{rule_id, severity, title, evidence, event_idx}]`, `files_changed`, `assumptions`, `usage{tokens_by_model, total_tokens, tool_counts, mcp_servers, commands_run}`, `sessions`, `repo`, `branch`, `head_sha`. The full JSON Schema (draft 2020-12) is `schema/receipt.v1.json` in the repo, or `agent-receipts schema`.
 
@@ -135,4 +140,4 @@ For a diff map, lead with hunks that are unmatched or have "no check after it" /
 - Log formats are undocumented and can change; corrupt or truncated records never stop a receipt; unrecognised records are counted under "unrecognised records" — mention them if present.
 - Don't post the receipt to a PR or anywhere else unless the user asks; when they do, show the `--dry-run` output first if they haven't seen the receipt.
 - Agent text in the Markdown receipt is neutralised (no @mentions, links, raw HTML or injected Markdown), but the receipt is still public once posted on a public repo.
-- Roadmap (not in v0.7.0): `ls` command, receipts from CI artifacts, PyPI package, more adapters (Gemini CLI, Aider).
+- Roadmap (not in v0.8.0): receipts from CI artifacts, PyPI package, more adapters (Gemini CLI, Aider).

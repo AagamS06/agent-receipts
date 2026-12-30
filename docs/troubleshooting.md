@@ -16,7 +16,8 @@ Fixes, in order:
 1. **Widen the window.** The default is the last `24h` of *file modification time*: `agent-receipts scan --since 7d`.
 2. **Check the repo match.** A session belongs to a repo when it ran inside it or edited a file inside it. Run `agent-receipts scan --since 7d` without `--repo` to see everything, and look at the *Folder* and *Edits here* columns.
 3. **Pass the file directly.** `agent-receipts render path/to/session.jsonl` skips discovery completely.
-4. **`codex exec --json`** prints events to stdout instead of saving them: redirect it, `codex exec --json "…" > run.jsonl`, then `render run.jsonl`.
+4. **Pick it by id.** `agent-receipts ls --since 7d` lists sessions with an id and the first prompt; `agent-receipts render --session <id> --since 7d` uses exactly that one (same window as the `ls`). "matches several sessions" means the prefix is too short: add characters.
+5. **`codex exec --json`** prints events to stdout instead of saving them: redirect it, `codex exec --json "…" > run.jsonl`, then `render run.jsonl`.
 
 ## "No files changed since origin/main" (exit 3)
 
