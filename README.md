@@ -323,6 +323,12 @@ Optional: copy `.agent-receipts.example.toml` to `.agent-receipts.toml` in your 
 
 ## Launch video
 
+**Built It. Bragging About It. · Ep. 11 — agent-receipts v0.7.0 + v0.8.0: which session, and who wrote each hunk** (37 s: the problem, then the solution)
+
+[![Ep. 11 cover](docs/media/agent-receipts-ep11-cover.jpg)](docs/media/agent-receipts-ep11.mp4)
+
+[Full episode](docs/media/agent-receipts-ep11.mp4) · [Clip 1: the problem](docs/media/agent-receipts-ep11-clip1.mp4) · [Clip 2: the solution](docs/media/agent-receipts-ep11-clip2.mp4) · [Plan](docs/media/agent-receipts-ep11-plan.md)
+
 **Built It. Bragging About It. · Ep. 9 — agent-receipts v0.5.0: the HTML receipt with a timeline** (35 s: the problem, then the solution)
 
 [![Ep. 9 cover](docs/media/agent-receipts-ep9-cover.jpg)](https://github.com/AagamS06/agent-receipts/releases/download/v0.5.0/agent-receipts-ep9.mp4)
